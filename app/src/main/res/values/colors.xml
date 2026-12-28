@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rose_wine_bg">#FF4E2232</color>
+    <color name="rose_wine_dark">#FF3A1927</color>
+    <color name="rose_wine_light">#FF632C3D</color>
+    <color name="rose_coral_glow">#FFFF98AA</color>
+    <color name="rose_peach_glow">#FFFAB29C</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="deep_wine_ink">#FF2C111B</color>
+</resources>

@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Zafkiel</string>
+    <string name="space_subtitle">MAIN SPACE • ISLAND</string>
+    <string name="splash_welcome">Welcome to</string>
+    <string name="splash_tagline">Earning &amp; Payout Hub</string>
+    <string name="splash_skip">Skip</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_ledger">Ledger</string>
+    <string name="tab_vault">Vault</string>
+    <string name="cd_rescan_apps">Rescan installed apps</string>
+    <string name="cd_log_withdrawal">Log withdrawal</string>
+    <string name="cd_app_logo">Zafkiel app icon</string>
+    <string name="cd_open_app">Open app</string>
+    <string name="cd_view_details">View details</string>
+    <string name="cd_close_sheet">Close</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_delete_entry">Delete withdrawal</string>
+    <string name="cd_edit_app">Edit app</string>
+    <string name="filter_all_profiles">All Profiles</string>
+    <string name="filter_main_space">Main Space</string>
+    <string name="filter_island">Island</string>
+    <string name="filter_dual_app">Dual App</string>
+    <string name="filter_all_methods">All Methods</string>
+    <string name="stat_received">Received</string>
+    <string name="stat_pending">Pending</string>
+    <string name="stat_tracked">Tracked</string>
+    <string name="tile_main_apps">Main Apps</string>
+    <string name="tile_mega_offers">Mega Offers</string>
+    <string name="tile_island_dual">Island / Dual</string>
+    <string name="recent_withdrawals">Recent Withdrawals</string>
+    <string name="apps_main_payout">Main Payout</string>
+    <string name="apps_mega_offers">Mega Offers</string>
+    <string name="add_from_all_apps">Add from All Apps</string>
+    <string name="add_dual_copy">Add Dual Copy</string>
+    <string name="built_by_credit">Built by Rahul Debnath • @eclipse-lab-dev</string>
+</resources>
