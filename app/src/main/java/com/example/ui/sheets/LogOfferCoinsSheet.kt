@@ -107,7 +107,7 @@ fun LogOfferCoinsSheet(
           !it.isExcluded && it.appRole == AppRoles.MAIN_PAYOUT
         }
         .sortedWith(
-          compareBy<TrackedAppEntity>(String.CASE_INSENSITIVE_ORDER) { it.appName }
+          compareBy<TrackedAppEntity, String>(String.CASE_INSENSITIVE_ORDER) { it.appName }
             .thenBy { it.profileKey },
         )
     }

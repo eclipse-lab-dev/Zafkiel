@@ -126,7 +126,7 @@ fun EditAppSheet(
             it.compositeKey != app.compositeKey
         }
         .sortedWith(
-          compareBy<TrackedAppEntity>(String.CASE_INSENSITIVE_ORDER) { it.appName }
+          compareBy<TrackedAppEntity, String>(String.CASE_INSENSITIVE_ORDER) { it.appName }
             .thenBy { it.profileKey },
         )
     }
