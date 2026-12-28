@@ -77,6 +77,35 @@ class ZafkielRepository(
         preferences.markRayolePresetV2Applied()
       }
 
+      // One-time v3 backfill: apply space-insensitive Rayole preset matching (e.g., CashMafia)
+      // and reset accidental 8000 = ₹25 defaults on non-Rayole apps to Direct ₹ (0 / 0.0).
+      if (!preferences.state.value.rayolePresetV3Applied) {
+        val currentExisting = trackedAppDao.getAllAppsOnce()
+        for (existing in currentExisting) {
+          val preset = RayoleClassifier.matchPresetByName(existing.appName)
+          if (preset != null) {
+            val updated =
+              existing.copy(
+                companyName = preset.companyName,
+                appRole = preset.appRole,
+                coinsPerPayoutUnit = preset.coinsPerPayoutUnit,
+                payoutUnitRupees = preset.payoutUnitRupees,
+              )
+            if (updated != existing) {
+              trackedAppDao.updateApp(updated)
+            }
+          } else if (!RayoleClassifier.isRayoleCompany(existing.companyName) && existing.isEightThousandRate) {
+            trackedAppDao.updateApp(
+              existing.copy(
+                coinsPerPayoutUnit = TrackedAppEntity.NO_COIN_RATE,
+                payoutUnitRupees = 0.0,
+              ),
+            )
+          }
+        }
+        preferences.markRayolePresetV3Applied()
+      }
+
       val existingMap = trackedAppDao.getAllAppsOnce().associateBy { it.compositeKey }
       val customKeywords = preferences.state.value.customKeywords
       val now = System.currentTimeMillis()

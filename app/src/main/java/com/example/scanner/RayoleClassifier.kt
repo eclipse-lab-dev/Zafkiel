@@ -12,8 +12,8 @@ data class AppClassification(
   val supportedMethods: List<String>,
   val defaultMethod: String,
   val suggestedReason: String,
-  val coinsPerPayoutUnit: Int = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
-  val payoutUnitRupees: Double = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+  val coinsPerPayoutUnit: Int = TrackedAppEntity.NO_COIN_RATE,
+  val payoutUnitRupees: Double = 0.0,
 )
 
 data class RayoleAppPreset(
@@ -99,18 +99,31 @@ object RayoleClassifier {
       "Marble ZigZag",
     )
 
-  private fun normalizeName(raw: String): String =
+  private fun compactKey(raw: String): String =
     raw
       .lowercase(Locale.ROOT)
-      .replace(" and ", " & ")
-      .replace(Regex("\\s+"), " ")
-      .trim()
+      .replace(" and ", "")
+      .replace("&", "")
+      .replace(Regex("[^a-z0-9]"), "")
+
+  private fun matchesPresetName(appKey: String, presetName: String): Boolean {
+    val presetKey = compactKey(presetName)
+    if (presetKey.isNotEmpty() && appKey.contains(presetKey)) return true
+    if (presetName.contains("&")) {
+      val andKey = compactKey(presetName.replace("&", "and"))
+      if (andKey.isNotEmpty() && appKey.contains(andKey)) return true
+    }
+    return false
+  }
+
+  fun isRayoleCompany(companyName: String): Boolean =
+    RAYOLE_GROUPS.any { it.equals(companyName.trim(), ignoreCase = true) }
 
   fun matchPresetByName(appName: String): RayoleAppPreset? {
-    val norm = normalizeName(appName)
-    if (norm.isEmpty()) return null
+    val appKey = compactKey(appName)
+    if (appKey.isEmpty()) return null
 
-    CASHCRAFT_2000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+    CASHCRAFT_2000_NAMES.firstOrNull { matchesPresetName(appKey, it) }?.let { matched ->
       return RayoleAppPreset(
         companyName = CASHCRAFT_GAMES,
         appRole = AppRoles.MAIN_PAYOUT,
@@ -120,7 +133,7 @@ object RayoleClassifier {
       )
     }
 
-    RAYOLE_OPINION_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+    RAYOLE_OPINION_8000_NAMES.firstOrNull { matchesPresetName(appKey, it) }?.let { matched ->
       return RayoleAppPreset(
         companyName = RAYOLE_OPINION,
         appRole = AppRoles.MAIN_PAYOUT,
@@ -130,7 +143,7 @@ object RayoleClassifier {
       )
     }
 
-    RAYOLE_SOFTWARE_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+    RAYOLE_SOFTWARE_8000_NAMES.firstOrNull { matchesPresetName(appKey, it) }?.let { matched ->
       return RayoleAppPreset(
         companyName = RAYOLE_SOFTWARE,
         appRole = AppRoles.MAIN_PAYOUT,
@@ -140,7 +153,7 @@ object RayoleClassifier {
       )
     }
 
-    CASHCRAFT_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+    CASHCRAFT_8000_NAMES.firstOrNull { matchesPresetName(appKey, it) }?.let { matched ->
       return RayoleAppPreset(
         companyName = CASHCRAFT_GAMES,
         appRole = AppRoles.MAIN_PAYOUT,
@@ -150,7 +163,7 @@ object RayoleClassifier {
       )
     }
 
-    RAYOLE_GAMES_COMPANION_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+    RAYOLE_GAMES_COMPANION_NAMES.firstOrNull { matchesPresetName(appKey, it) }?.let { matched ->
       return RayoleAppPreset(
         companyName = RAYOLE_GAMES,
         appRole = AppRoles.COMPANION_OFFERWALL,
@@ -244,8 +257,8 @@ object RayoleClassifier {
         defaultMethod = DEFAULT_UNIVERSAL_METHODS.first(),
         suggestedReason =
           if (matchedKeyword != null) "Keyword: $matchedKeyword" else "Play Store earning signal",
-        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
-        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        coinsPerPayoutUnit = TrackedAppEntity.NO_COIN_RATE,
+        payoutUnitRupees = 0.0,
       )
     }
 
@@ -256,13 +269,12 @@ object RayoleClassifier {
       supportedMethods = DEFAULT_UNIVERSAL_METHODS,
       defaultMethod = DEFAULT_UNIVERSAL_METHODS.first(),
       suggestedReason = "General app",
-      coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
-      payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+      coinsPerPayoutUnit = TrackedAppEntity.NO_COIN_RATE,
+      payoutUnitRupees = 0.0,
     )
   }
 
-  fun isRayoleGroup(companyName: String): Boolean =
-    RAYOLE_GROUPS.any { it.equals(companyName.trim(), ignoreCase = true) }
+  fun isRayoleGroup(companyName: String): Boolean = isRayoleCompany(companyName)
 
   fun suggestLinkedParentKey(
     companion: TrackedAppEntity,

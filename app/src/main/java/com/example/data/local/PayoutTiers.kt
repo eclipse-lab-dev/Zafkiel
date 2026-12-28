@@ -13,6 +13,7 @@ data class PayoutTierOption(
 object PayoutTiers {
   private val GOOGLE_GIFT_CARD_RUPEES = listOf(15, 30, 50, 100, 250)
   private val IMPS_RUPEES = listOf(25, 50, 100, 150, 250)
+  private val DIRECT_RUPEE_TIERS = listOf(10, 25, 50, 100, 250, 500)
   private val PAYPAL_USD_TIERS =
     listOf(
       5 to 128_000,
@@ -22,9 +23,30 @@ object PayoutTiers {
     )
 
   fun forMethod(method: String, app: TrackedAppEntity?): List<PayoutTierOption> {
-    val coinsPerRupee = app?.coinsPerRupee ?: (TrackedAppEntity.DEFAULT_COINS_PER_UNIT / TrackedAppEntity.DEFAULT_UNIT_RUPEES)
-    val scaleFrom8000 = coinsPerRupee / 320.0
     val normalized = method.trim().lowercase(Locale.ROOT)
+    if (app?.hasCoinRate != true) {
+      return if (normalized.contains("paypal")) {
+        PAYPAL_USD_TIERS.map { (usd, _) ->
+          PayoutTierOption(
+            primaryLabel = "$$usd",
+            coins = 0,
+            amountRupees = (usd * 80).toDouble(),
+            noteHint = "PayPal $$usd",
+          )
+        }
+      } else {
+        DIRECT_RUPEE_TIERS.map { rs ->
+          PayoutTierOption(
+            primaryLabel = "₹$rs",
+            coins = 0,
+            amountRupees = rs.toDouble(),
+          )
+        }
+      }
+    }
+
+    val coinsPerRupee = app.coinsPerRupee
+    val scaleFrom8000 = coinsPerRupee / 320.0
 
     return when {
       normalized.contains("google") || normalized.contains("gift") -> {

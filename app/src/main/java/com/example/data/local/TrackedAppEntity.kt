@@ -37,9 +37,12 @@ data class TrackedAppEntity(
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
+  val hasCoinRate: Boolean
+    get() = coinsPerPayoutUnit > 0 && payoutUnitRupees > 0.0
+
   val coinsPerRupee: Double
     get() =
-      if (payoutUnitRupees > 0.0 && coinsPerPayoutUnit > 0) {
+      if (hasCoinRate) {
         coinsPerPayoutUnit.toDouble() / payoutUnitRupees
       } else {
         DEFAULT_COINS_PER_UNIT.toDouble() / DEFAULT_UNIT_RUPEES
@@ -73,6 +76,7 @@ data class TrackedAppEntity(
   }
 
   companion object {
+    const val NO_COIN_RATE = 0
     const val DEFAULT_COINS_PER_UNIT = 8000
     const val RATE_2000_COINS = 2000
     const val DEFAULT_UNIT_RUPEES = 25.0

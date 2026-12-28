@@ -421,16 +421,13 @@ fun LogWithdrawalSheet(
             }
           }
 
+          val hasCoinRate = selectedApp?.hasCoinRate == true
           val tierOptions =
-            remember(selectedMethod, selectedApp?.coinsPerPayoutUnit, selectedApp?.payoutUnitRupees) {
+            remember(selectedMethod, selectedApp?.compositeKey, selectedApp?.coinsPerPayoutUnit, selectedApp?.payoutUnitRupees) {
               PayoutTiers.forMethod(selectedMethod, selectedApp)
             }
           if (tierOptions.isNotEmpty()) {
-            val activeCoinsPerUnit = selectedApp?.coinsPerPayoutUnit ?: TrackedAppEntity.DEFAULT_COINS_PER_UNIT
-            val activeUnitRupees = selectedApp?.payoutUnitRupees ?: TrackedAppEntity.DEFAULT_UNIT_RUPEES
-            val rateUnitLabel =
-              if (activeUnitRupees % 1.0 == 0.0) activeUnitRupees.toLong().toString()
-              else activeUnitRupees.toString()
+            val activeApp = selectedApp
             val isPayPal = selectedMethod.contains("paypal", ignoreCase = true)
 
             Row(
@@ -439,15 +436,20 @@ fun LogWithdrawalSheet(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
-                text = "Quick Tiers",
+                text = if (hasCoinRate) "Quick Tiers" else "Quick Amounts",
                 style = MaterialTheme.typography.labelMedium,
                 color = MutedRoseText,
               )
-              Text(
-                text = "${PayoutTiers.formatCoins(activeCoinsPerUnit)} = ₹$rateUnitLabel",
-                style = MaterialTheme.typography.labelSmall,
-                color = SubtleRoseText,
-              )
+              if (hasCoinRate && activeApp != null) {
+                val rateUnitLabel =
+                  if (activeApp.payoutUnitRupees % 1.0 == 0.0) activeApp.payoutUnitRupees.toLong().toString()
+                  else activeApp.payoutUnitRupees.toString()
+                Text(
+                  text = "${PayoutTiers.formatCoins(activeApp.coinsPerPayoutUnit)} = ₹$rateUnitLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = SubtleRoseText,
+                )
+              }
             }
 
             FlowRow(
@@ -488,7 +490,7 @@ fun LogWithdrawalSheet(
                       color = if (isSelected) DeepWineInk else PureWhite,
                       maxLines = 1,
                     )
-                    if (!isPayPal) {
+                    if (hasCoinRate && !isPayPal && tier.coins > 0) {
                       Text(
                         text = "${PayoutTiers.formatCoins(tier.coins)} coins",
                         style = MaterialTheme.typography.labelSmall,

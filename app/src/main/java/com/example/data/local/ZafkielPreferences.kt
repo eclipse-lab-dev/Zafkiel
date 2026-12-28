@@ -13,6 +13,7 @@ data class ZafkielPrefsState(
   val customKeywords: List<String> = emptyList(),
   val customMethods: List<String> = emptyList(),
   val rayolePresetV2Applied: Boolean = false,
+  val rayolePresetV3Applied: Boolean = false,
 )
 
 class ZafkielPreferences(context: Context) {
@@ -44,6 +45,7 @@ class ZafkielPreferences(context: Context) {
       customKeywords = keywords,
       customMethods = methods,
       rayolePresetV2Applied = prefs.getBoolean(KEY_RAYOLE_PRESET_V2_APPLIED, false),
+      rayolePresetV3Applied = prefs.getBoolean(KEY_RAYOLE_PRESET_V3_APPLIED, false),
     )
   }
 
@@ -81,6 +83,11 @@ class ZafkielPreferences(context: Context) {
     _state.value = _state.value.copy(rayolePresetV2Applied = true)
   }
 
+  fun markRayolePresetV3Applied() {
+    prefs.edit().putBoolean(KEY_RAYOLE_PRESET_V3_APPLIED, true).apply()
+    _state.value = _state.value.copy(rayolePresetV3Applied = true)
+  }
+
   companion object {
     private const val PREFS_NAME = "zafkiel_prefs"
     private const val KEY_APP_OPEN_ANIM = "app_open_animation_enabled"
@@ -89,5 +96,6 @@ class ZafkielPreferences(context: Context) {
     private const val KEY_CUSTOM_KEYWORDS = "custom_keywords_csv"
     private const val KEY_CUSTOM_METHODS = "custom_methods_csv"
     private const val KEY_RAYOLE_PRESET_V2_APPLIED = "rayole_preset_v2_applied"
+    private const val KEY_RAYOLE_PRESET_V3_APPLIED = "rayole_preset_v3_applied"
   }
 }

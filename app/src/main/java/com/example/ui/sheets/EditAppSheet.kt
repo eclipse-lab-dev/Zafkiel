@@ -92,16 +92,23 @@ fun EditAppSheet(
   var defaultMethod by remember(app) { mutableStateOf(app.defaultMethod.ifBlank { selectedMethods.firstOrNull().orEmpty() }) }
   var customMethodDraft by remember { mutableStateOf("") }
 
-  var coinsPerUnitText by remember(app) { mutableStateOf(app.coinsPerPayoutUnit.toString()) }
+  var coinsPerUnitText by remember(app) {
+    mutableStateOf(if (app.hasCoinRate) app.coinsPerPayoutUnit.toString() else "")
+  }
   var unitRupeesText by remember(app) {
     mutableStateOf(
-      if (app.payoutUnitRupees % 1.0 == 0.0) app.payoutUnitRupees.toLong().toString()
-      else app.payoutUnitRupees.toString(),
+      if (app.hasCoinRate) {
+        if (app.payoutUnitRupees % 1.0 == 0.0) app.payoutUnitRupees.toLong().toString()
+        else app.payoutUnitRupees.toString()
+      } else {
+        ""
+      },
     )
   }
   var rateMode by remember(app) {
     mutableStateOf(
       when {
+        !app.hasCoinRate -> "NONE"
         app.isEightThousandRate -> "8000"
         app.isTwoThousandRate -> "2000"
         else -> "CUSTOM"
@@ -328,9 +335,15 @@ fun EditAppSheet(
         }
 
         // Coin -> ₹ Rate section
-        val parsedCoinsPerUnit = coinsPerUnitText.trim().toIntOrNull()?.takeIf { it > 0 } ?: TrackedAppEntity.DEFAULT_COINS_PER_UNIT
-        val parsedUnitRupees = unitRupeesText.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: TrackedAppEntity.DEFAULT_UNIT_RUPEES
-        val liveCoinsPerRupee = parsedCoinsPerUnit.toDouble() / parsedUnitRupees
+        val parsedCoinsPerUnit =
+          if (rateMode == "NONE") TrackedAppEntity.NO_COIN_RATE
+          else coinsPerUnitText.trim().toIntOrNull()?.takeIf { it > 0 } ?: TrackedAppEntity.DEFAULT_COINS_PER_UNIT
+        val parsedUnitRupees =
+          if (rateMode == "NONE") 0.0
+          else unitRupeesText.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: TrackedAppEntity.DEFAULT_UNIT_RUPEES
+        val liveRateLabel =
+          if (rateMode == "NONE") "Direct ₹ (no coin conversion)"
+          else "1 ₹ = ${PayoutTiers.formatCoinsPerRupee(parsedCoinsPerUnit.toDouble() / parsedUnitRupees)} coins"
 
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -339,7 +352,7 @@ fun EditAppSheet(
         ) {
           Text("Coin → ₹ Rate", style = MaterialTheme.typography.labelMedium, color = MutedRoseText)
           Text(
-            text = "1 ₹ = ${PayoutTiers.formatCoinsPerRupee(liveCoinsPerRupee)} coins",
+            text = liveRateLabel,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = PureWhite,
@@ -350,6 +363,16 @@ fun EditAppSheet(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          ActivePillChip(
+            label = "Direct ₹ (None)",
+            selected = rateMode == "NONE",
+            onClick = {
+              rateMode = "NONE"
+              coinsPerUnitText = ""
+              unitRupeesText = ""
+            },
+            testTag = "edit_rate_none",
+          )
           ActivePillChip(
             label = "8000 = ₹25 (2700/2720)",
             selected = rateMode == "8000",
@@ -373,7 +396,11 @@ fun EditAppSheet(
           ActivePillChip(
             label = "Custom",
             selected = rateMode == "CUSTOM",
-            onClick = { rateMode = "CUSTOM" },
+            onClick = {
+              rateMode = "CUSTOM"
+              if (coinsPerUnitText.isBlank()) coinsPerUnitText = TrackedAppEntity.DEFAULT_COINS_PER_UNIT.toString()
+              if (unitRupeesText.isBlank()) unitRupeesText = "25"
+            },
             testTag = "edit_rate_custom",
           )
         }
