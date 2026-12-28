@@ -71,6 +71,7 @@ import com.example.ui.components.formatRupees
 import com.example.ui.sheets.EditAppSheet
 import com.example.ui.sheets.HiddenAppsSheet
 import com.example.ui.sheets.LogWithdrawalSheet
+import com.example.ui.sheets.UpdateAvailableSheet
 import com.example.ui.theme.GlassBorderSoft
 import com.example.ui.theme.GlassPillInactive
 import com.example.ui.theme.MutedRoseText
@@ -84,6 +85,9 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
   val vaultProfiles by viewModel.vaultProfiles.collectAsStateWithLifecycle()
   val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
   val listenerGranted by viewModel.notificationListenerGranted.collectAsStateWithLifecycle()
+  val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+  val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
+  val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -192,6 +196,7 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
                 uiState = uiState,
                 vaultProfiles = vaultProfiles,
                 notificationListenerGranted = listenerGranted,
+                isCheckingUpdates = isCheckingUpdates,
                 onSaveVaultProfile = viewModel::saveVaultProfile,
                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimationEnabled,
                 onToggleReduceMotion = viewModel::setReduceMotion,
@@ -200,6 +205,7 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
                 onReplaySplash = viewModel::replaySplash,
                 onOpenHiddenApps = viewModel::openHiddenAppsSheet,
                 onExportCsv = triggerCsvExport,
+                onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                 onSaveCustomKeywords = viewModel::saveCustomKeywords,
                 onShowMessage = viewModel::showMessage,
               )
@@ -273,6 +279,16 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
         getAppIcon = viewModel::getAppIcon,
         onRestore = { viewModel.setAppExcluded(it, false) },
         onDismiss = viewModel::closeHiddenAppsSheet,
+      )
+    }
+
+    availableUpdate?.let { info ->
+      UpdateAvailableSheet(
+        info = info,
+        downloadState = updateDownloadState,
+        onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+        onRetryInstall = viewModel::retryInstallDownloadedApk,
+        onDismiss = viewModel::dismissUpdateSheet,
       )
     }
 

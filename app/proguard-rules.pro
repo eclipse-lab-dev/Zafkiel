@@ -1,21 +1,35 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Zafkiel R8 / ProGuard keep rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Room entities, DAOs, and generated database implementation
+-keep class androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class com.example.data.local.** { *; }
+-keep @androidx.room.Dao interface com.example.data.local.** { *; }
+-keep class com.example.data.local.ZafkielDatabase { *; }
+-keep class com.example.data.local.ZafkielDatabase_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Encrypted Payout Vault JSON & AndroidKeyStore crypto helpers
+-keep class com.example.security.PayoutVaultProfile { *; }
+-keep class com.example.security.PayoutVaultProfile$** { *; }
+-keep class com.example.security.PayoutVaultCrypto { *; }
+-keep class com.example.security.PayoutVaultRepository { *; }
+
+# Sideloaded APK updater models (remote.json & GitHub Releases JSON)
+-keep class com.example.updater.UpdateInfo { *; }
+-keep class com.example.updater.ZafkielApkUpdater { *; }
+
+# Optional NotificationListenerService & suggestion models
+-keep class com.example.notifications.ZafkielNotificationListener { *; }
+-keep class com.example.notifications.PayoutSuggestion { *; }
+
+# BuildConfig & app version metadata
+-keep class com.example.BuildConfig { *; }
+
+# Keep org.json & standard reflection-friendly fields used by Room/OkHttp
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn java.lang.invoke.**

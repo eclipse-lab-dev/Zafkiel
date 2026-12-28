@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.ProfileKeys
 import com.example.security.PayoutVaultProfile
@@ -86,6 +88,7 @@ fun VaultSettingsScreen(
   uiState: ZafkielUiState,
   vaultProfiles: Map<String, PayoutVaultProfile>,
   notificationListenerGranted: Boolean,
+  isCheckingUpdates: Boolean,
   onSaveVaultProfile: (String, PayoutVaultProfile) -> Unit,
   onToggleAppOpenAnimation: (Boolean) -> Unit,
   onToggleReduceMotion: (Boolean) -> Unit,
@@ -94,6 +97,7 @@ fun VaultSettingsScreen(
   onReplaySplash: () -> Unit,
   onOpenHiddenApps: () -> Unit,
   onExportCsv: () -> Unit,
+  onCheckForUpdates: () -> Unit,
   onSaveCustomKeywords: (String) -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -339,6 +343,12 @@ fun VaultSettingsScreen(
             ActionPill("Hidden ($hiddenCount)", Icons.Rounded.VisibilityOff, onOpenHiddenApps, Modifier.weight(1f))
           }
           ActionPill("Export Ledger CSV", Icons.Rounded.FileDownload, onExportCsv, Modifier.fillMaxWidth())
+          ActionPill(
+            label = if (isCheckingUpdates) "Checking for Updates…" else "Check for Updates",
+            icon = Icons.Rounded.SystemUpdateAlt,
+            onClick = { if (!isCheckingUpdates) onCheckForUpdates() },
+            modifier = Modifier.fillMaxWidth().testTag("check_updates_button"),
+          )
         }
       }
     }
@@ -401,7 +411,7 @@ fun VaultSettingsScreen(
               color = MutedRoseText,
             )
             Text(
-              text = "Offline Vault • Local Room Database",
+              text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • Offline Vault & Room DB",
               style = MaterialTheme.typography.bodySmall,
               color = SubtleRoseText,
             )

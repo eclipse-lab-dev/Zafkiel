@@ -1,0 +1,6 @@
+{
+  "latestVersionCode": 2,
+  "latestVersionName": "1.0.1",
+  "apkUrl": "https://github.com/eclipse-lab-dev/Zafkiel/releases/latest/download/Zafkiel-release.apk",
+  "releaseNotes": "Production-hardened Zafkiel release with sideloaded APK updater, R8/ProGuard keep rules, and GitHub Actions APK release workflow. Preserves Kurumi RoseGlass UI, Orbital Splash, Multi-Profile Scanner, Withdrawal Ledger CRUD + CSV export, Encrypted Vault, and optional Notification Auto-Capture."
+}

@@ -29,6 +29,11 @@ import com.example.security.PayoutVaultProfile
 import com.example.security.PayoutVaultRepository
 import com.example.ui.components.ZafkielTab
 import com.example.ui.sheets.WithdrawalPrefill
+import com.example.updater.UpdateCheckResult
+import com.example.updater.UpdateDownloadState
+import com.example.updater.UpdateInfo
+import com.example.updater.ZafkielApkUpdater
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -200,6 +205,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   private val scanner = MultiProfileAppScanner(application)
   private val playStoreFetcher = PlayStoreMetadataFetcher()
   private val vaultRepository = PayoutVaultRepository(application)
+  private val apkUpdater = ZafkielApkUpdater(application)
 
   private val repository =
     ZafkielRepository(
@@ -220,6 +226,18 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   private val _notificationListenerGranted =
     MutableStateFlow(ZafkielNotificationListener.isListenerPermissionGranted(application))
   val notificationListenerGranted: StateFlow<Boolean> = _notificationListenerGranted.asStateFlow()
+
+  private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
+  val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
+
+  private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+  val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
+
+  private val _isCheckingUpdates = MutableStateFlow(false)
+  val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+  private var downloadedApkFile: File? = null
+  private var startupUpdateCheckDone = false
 
   val vaultProfiles: StateFlow<Map<String, PayoutVaultProfile>> = vaultRepository.profiles
   val suggestions: StateFlow<List<PayoutSuggestion>> = PayoutSuggestionHub.suggestions
@@ -279,6 +297,10 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   init {
     rescanApps(userInitiated = false)
+    if (!startupUpdateCheckDone) {
+      startupUpdateCheckDone = true
+      checkForUpdates(manual = false)
+    }
     repository.registerPackageCallback {
       autoRefreshJob?.cancel()
       autoRefreshJob =
@@ -309,6 +331,82 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   fun setNotificationAutoCaptureEnabled(enabled: Boolean) {
     preferences.setNotificationAutoCaptureEnabled(enabled)
+  }
+
+  fun checkForUpdates(manual: Boolean) {
+    if (_isCheckingUpdates.value) return
+    viewModelScope.launch {
+      _isCheckingUpdates.value = true
+      val result = apkUpdater.checkForUpdates()
+      _isCheckingUpdates.value = false
+      when (result) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          _updateDownloadState.value = UpdateDownloadState.Idle
+          _availableUpdate.value = result.info
+        }
+        is UpdateCheckResult.UpToDate -> {
+          if (manual) {
+            _snackbarEvents.tryEmit(
+              "Already up to date (v${result.currentVersionName})",
+            )
+          }
+        }
+        is UpdateCheckResult.OfflineOrError -> {
+          if (manual) {
+            _snackbarEvents.tryEmit(result.message)
+          }
+        }
+      }
+    }
+  }
+
+  fun downloadAndInstallUpdate() {
+    val info = _availableUpdate.value ?: return
+    if (_updateDownloadState.value is UpdateDownloadState.Downloading ||
+      _updateDownloadState.value is UpdateDownloadState.Verifying
+    ) {
+      return
+    }
+    viewModelScope.launch {
+      _updateDownloadState.value = UpdateDownloadState.Downloading(0f, "Downloading update…")
+      val result =
+        apkUpdater.downloadAndVerifyApk(info) { progress ->
+          _updateDownloadState.value =
+            UpdateDownloadState.Downloading(progress, "Downloading Zafkiel v${info.latestVersionName}…")
+        }
+      result
+        .onSuccess { apkFile ->
+          downloadedApkFile = apkFile
+          _updateDownloadState.value = UpdateDownloadState.Verifying
+          val launchState = apkUpdater.launchInstaller(apkFile)
+          _updateDownloadState.value = launchState
+          if (launchState is UpdateDownloadState.InstallerLaunched) {
+            _snackbarEvents.tryEmit(launchState.message)
+          }
+        }
+        .onFailure { err ->
+          _updateDownloadState.value =
+            UpdateDownloadState.Error(err.message ?: "Update verification failed.")
+        }
+    }
+  }
+
+  fun retryInstallDownloadedApk() {
+    val apkFile = downloadedApkFile
+    if (apkFile == null || !apkFile.exists()) {
+      downloadAndInstallUpdate()
+      return
+    }
+    val launchState = apkUpdater.launchInstaller(apkFile)
+    _updateDownloadState.value = launchState
+    if (launchState is UpdateDownloadState.InstallerLaunched) {
+      _snackbarEvents.tryEmit(launchState.message)
+    }
+  }
+
+  fun dismissUpdateSheet() {
+    _availableUpdate.value = null
+    _updateDownloadState.value = UpdateDownloadState.Idle
   }
 
   fun saveVaultProfile(profileKey: String, data: PayoutVaultProfile) {

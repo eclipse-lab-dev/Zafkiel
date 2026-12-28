@@ -1,0 +1,116 @@
+name: Build Zafkiel APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Package APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Validate signing configuration
+        id: signing
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          COUNT=0
+          [ -n "$SIGNING_KEYSTORE_BASE64" ] && COUNT=$((COUNT + 1))
+          [ -n "$SIGNING_KEYSTORE_PASSWORD" ] && COUNT=$((COUNT + 1))
+          [ -n "$SIGNING_KEY_ALIAS" ] && COUNT=$((COUNT + 1))
+          [ -n "$SIGNING_KEY_PASSWORD" ] && COUNT=$((COUNT + 1))
+
+          if [ "$COUNT" -gt 0 ] && [ "$COUNT" -lt 4 ]; then
+            echo "::error::Partial signing configuration detected ($COUNT/4 secrets set). Configure ALL FOUR secrets (SIGNING_KEYSTORE_BASE64, SIGNING_KEYSTORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD) together. Aborting to prevent mismatched signatures."
+            exit 1
+          elif [ "$COUNT" -eq 4 ]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "All 4 signing secrets found. Building signed release APK."
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "::notice::No signing secrets configured yet. Building debug APK only. Add SIGNING_KEYSTORE_BASE64, SIGNING_KEYSTORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in Repository Secrets for stable signed sideload releases."
+          fi
+
+      - name: Extract app versionName from app/build.gradle.kts
+        id: app_version
+        run: |
+          VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+          if [ -z "$VER" ]; then VER="0.0.0"; fi
+          echo "version_name=$VER" >> "$GITHUB_OUTPUT"
+          echo "Detected versionName: $VER"
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.mode == 'release'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="$RUNNER_TEMP/zafkiel-release.jks"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_FILE" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          cp app/build/outputs/apk/release/app-release.apk Zafkiel-release.apk
+          rm -f "$KEYSTORE_FILE"
+
+      - name: Upload signed release APK artifact
+        if: steps.signing.outputs.mode == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zafkiel-release-apk
+          path: Zafkiel-release.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.signing.outputs.mode == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.app_version.outputs.version_name }}
+          name: Zafkiel v${{ steps.app_version.outputs.version_name }}
+          files: Zafkiel-release.apk
+          generate_release_notes: true
+
+      - name: Build debug APK (no signing secrets configured)
+        if: steps.signing.outputs.mode == 'debug'
+        run: |
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk Zafkiel-debug.apk
+
+      - name: Upload debug APK artifact
+        if: steps.signing.outputs.mode == 'debug'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zafkiel-debug-apk
+          path: Zafkiel-debug.apk
+          if-no-files-found: error
