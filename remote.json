@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 6,
-  "latestVersionName": "1.0.5",
+  "latestVersionCode": 7,
+  "latestVersionName": "1.0.6",
   "apkUrl": "https://github.com/eclipse-lab-dev/Zafkiel/releases/latest/download/Zafkiel-release.apk",
-  "releaseNotes": "Direct ₹ coin-rate defaults for non-Rayole apps, space-insensitive Rayole preset matching (fixes CashMafia, CashPanda, Tap&Earn 2, SolveAndEarn), one-time v3 backfill for previously scanned apps, clean Quick Amounts chips, and Direct ₹ (None) option in Edit App."
+  "releaseNotes": "Cross-profile parent linking across Main Space, Island, and Dual App in Edit App and Log OfferPro Coins with clear profile badges and sorted pickers."
 }

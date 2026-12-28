@@ -101,13 +101,15 @@ fun LogOfferCoinsSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   val parentCandidates =
-    remember(allTrackedApps, companionApp.profileKey) {
-      val activeMains =
-        allTrackedApps.filter {
+    remember(allTrackedApps) {
+      allTrackedApps
+        .filter {
           !it.isExcluded && it.appRole == AppRoles.MAIN_PAYOUT
         }
-      val sameProfile = activeMains.filter { it.profileKey == companionApp.profileKey }
-      sameProfile.ifEmpty { activeMains }
+        .sortedWith(
+          compareBy<TrackedAppEntity>(String.CASE_INSENSITIVE_ORDER) { it.appName }
+            .thenBy { it.profileKey },
+        )
     }
 
   val initialParent =

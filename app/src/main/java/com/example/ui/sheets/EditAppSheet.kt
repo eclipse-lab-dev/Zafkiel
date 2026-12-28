@@ -116,15 +116,19 @@ fun EditAppSheet(
     )
   }
 
-  // Candidate parent MAIN_PAYOUT apps in the same profileKey
+  // Candidate parent MAIN_PAYOUT apps across all profiles (Main Space, Island, Dual App)
   val parentCandidates =
-    remember(allTrackedApps, app.profileKey, app.compositeKey) {
-      allTrackedApps.filter {
-        !it.isExcluded &&
-          it.appRole == AppRoles.MAIN_PAYOUT &&
-          it.profileKey == app.profileKey &&
-          it.compositeKey != app.compositeKey
-      }
+    remember(allTrackedApps, app.compositeKey) {
+      allTrackedApps
+        .filter {
+          !it.isExcluded &&
+            it.appRole == AppRoles.MAIN_PAYOUT &&
+            it.compositeKey != app.compositeKey
+        }
+        .sortedWith(
+          compareBy<TrackedAppEntity>(String.CASE_INSENSITIVE_ORDER) { it.appName }
+            .thenBy { it.profileKey },
+        )
     }
 
   val allMethodChoices =
@@ -219,13 +223,13 @@ fun EditAppSheet(
         // Linked Parent Main App picker & Milestone Note when COMPANION_OFFERWALL is active
         if (role == AppRoles.COMPANION_OFFERWALL) {
           Text(
-            text = "Linked Parent Main App (${app.profileLabel})",
+            text = "Linked Parent Main App (All Profiles)",
             style = MaterialTheme.typography.labelMedium,
             color = MutedRoseText,
           )
           if (parentCandidates.isEmpty()) {
             Text(
-              text = "No Main Payout apps found in ${app.profileLabel} yet.",
+              text = "No Main Payout apps found across your profiles yet.",
               style = MaterialTheme.typography.bodySmall,
               color = SubtleRoseText,
             )
@@ -241,7 +245,7 @@ fun EditAppSheet(
               )
               parentCandidates.forEach { parent ->
                 ActivePillChip(
-                  label = parent.appName,
+                  label = "${parent.appName} (${parent.profileLabel})",
                   selected = linkedParentKey == parent.compositeKey,
                   onClick = { linkedParentKey = parent.compositeKey },
                 )
