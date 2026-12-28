@@ -50,12 +50,10 @@ import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
 import com.example.data.local.WithdrawalStatuses
-import com.example.notifications.PayoutSuggestion
 import com.example.ui.ZafkielUiState
 import com.example.ui.components.ActivePillChip
 import com.example.ui.components.AppBadgedIcon
 import com.example.ui.components.GlassCircleButton
-import com.example.ui.components.PayoutSuggestionBanner
 import com.example.ui.components.ProfileBadgePill
 import com.example.ui.components.RoseGlassCard
 import com.example.ui.components.ScrollablePillRow
@@ -77,15 +75,12 @@ import java.util.Locale
 @Composable
 fun LedgerScreen(
   uiState: ZafkielUiState,
-  suggestions: List<PayoutSuggestion>,
   getAppIcon: (String, String) -> Bitmap?,
   onSearchChange: (String) -> Unit,
   onSelectStatusFilter: (String) -> Unit,
   onEditWithdrawal: (WithdrawalEntity) -> Unit,
   onMarkReceived: (Long) -> Unit,
   onExportCsv: () -> Unit,
-  onAcceptSuggestion: (PayoutSuggestion) -> Unit,
-  onDismissSuggestion: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appsByKey = remember(uiState.trackedApps) { uiState.trackedApps.associateBy { it.compositeKey } }
@@ -98,18 +93,6 @@ fun LedgerScreen(
     contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // Optional notification payout suggestion banner
-    suggestions.firstOrNull()?.let { latest ->
-      item(key = "suggestion_${latest.id}") {
-        PayoutSuggestionBanner(
-          suggestion = latest,
-          onLog = onAcceptSuggestion,
-          onDismiss = onDismissSuggestion,
-          modifier = Modifier.padding(horizontal = 16.dp),
-        )
-      }
-    }
-
     // Search bar + Export CSV button
     item {
       Row(

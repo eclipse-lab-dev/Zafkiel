@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 3,
-  "latestVersionName": "1.0.2",
+  "latestVersionCode": 4,
+  "latestVersionName": "1.0.3",
   "apkUrl": "https://github.com/eclipse-lab-dev/Zafkiel/releases/latest/download/Zafkiel-release.apk",
-  "releaseNotes": "Added pre-configured Rayole 15-app coin rates (2000/8000 = ₹25), 22 OfferPro companion app presets, scaled quick-select payout tier pills (Google Gift Card, IMPS, PayPal), Room v2 migration, and OfferPro Mega Offer coin tracker."
+  "releaseNotes": "Migrated applicationId to dev.zafkiel.app and removed BIND_NOTIFICATION_LISTENER_SERVICE to avoid Play Protect blocking sideloaded builds. Preserves RoseGlass UI, Room DB, Rayole presets, payout tiers, Mega Offer coin tracker, encrypted vault, and CSV export."
 }

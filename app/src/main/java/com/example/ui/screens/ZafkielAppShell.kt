@@ -37,7 +37,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,9 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.ProfileKeys
@@ -84,13 +80,10 @@ import com.example.ui.theme.SubtleRoseText
 fun ZafkielAppShell(viewModel: ZafkielViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val vaultProfiles by viewModel.vaultProfiles.collectAsStateWithLifecycle()
-  val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
-  val listenerGranted by viewModel.notificationListenerGranted.collectAsStateWithLifecycle()
   val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
   val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
   val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
-  val lifecycleOwner = LocalLifecycleOwner.current
 
   // SAF launcher for offline UTF-8 CSV export (zero storage permissions)
   val csvExportLauncher =
@@ -104,18 +97,6 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
 
   val triggerCsvExport = {
     csvExportLauncher.launch("zafkiel_withdrawals.csv")
-  }
-
-  // Refresh NotificationListener permission state whenever app returns to foreground
-  DisposableEffect(lifecycleOwner) {
-    val observer =
-      LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-          viewModel.refreshNotificationPermission()
-        }
-      }
-    lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   LaunchedEffect(Unit) {
@@ -153,15 +134,12 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
             ZafkielTab.HOME ->
               DashboardScreen(
                 uiState = uiState,
-                suggestions = suggestions,
                 getAppIcon = viewModel::getAppIcon,
                 onSelectMethod = viewModel::setMethodFilter,
                 onOpenLogSheet = { viewModel.openLogSheet(null) },
                 onEditWithdrawal = viewModel::openEditWithdrawal,
                 onOpenLedger = { viewModel.selectTab(ZafkielTab.LEDGER) },
                 onOpenApps = { viewModel.selectTab(ZafkielTab.APPS) },
-                onAcceptSuggestion = viewModel::acceptSuggestion,
-                onDismissSuggestion = viewModel::dismissSuggestion,
               )
 
             ZafkielTab.APPS ->
@@ -182,28 +160,22 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
             ZafkielTab.LEDGER ->
               LedgerScreen(
                 uiState = uiState,
-                suggestions = suggestions,
                 getAppIcon = viewModel::getAppIcon,
                 onSearchChange = viewModel::setLedgerSearchQuery,
                 onSelectStatusFilter = viewModel::setLedgerStatusFilter,
                 onEditWithdrawal = viewModel::openEditWithdrawal,
                 onMarkReceived = { id -> viewModel.updateWithdrawalStatus(id, WithdrawalStatuses.RECEIVED) },
                 onExportCsv = triggerCsvExport,
-                onAcceptSuggestion = viewModel::acceptSuggestion,
-                onDismissSuggestion = viewModel::dismissSuggestion,
               )
 
             ZafkielTab.VAULT ->
               VaultSettingsScreen(
                 uiState = uiState,
                 vaultProfiles = vaultProfiles,
-                notificationListenerGranted = listenerGranted,
                 isCheckingUpdates = isCheckingUpdates,
                 onSaveVaultProfile = viewModel::saveVaultProfile,
                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimationEnabled,
                 onToggleReduceMotion = viewModel::setReduceMotion,
-                onToggleNotificationCapture = viewModel::setNotificationAutoCaptureEnabled,
-                onOpenListenerSettings = viewModel::openListenerSettings,
                 onReplaySplash = viewModel::replaySplash,
                 onOpenHiddenApps = viewModel::openHiddenAppsSheet,
                 onExportCsv = triggerCsvExport,

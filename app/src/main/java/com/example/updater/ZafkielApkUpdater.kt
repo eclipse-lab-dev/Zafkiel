@@ -362,7 +362,7 @@ class ZafkielApkUpdater(
       val uri =
         FileProvider.getUriForFile(
           context,
-          "${context.packageName}.fileprovider",
+          "${BuildConfig.APPLICATION_ID}.fileprovider",
           apkFile,
         )
       val intent =

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -87,13 +86,10 @@ import com.example.ui.theme.SubtleRoseText
 fun VaultSettingsScreen(
   uiState: ZafkielUiState,
   vaultProfiles: Map<String, PayoutVaultProfile>,
-  notificationListenerGranted: Boolean,
   isCheckingUpdates: Boolean,
   onSaveVaultProfile: (String, PayoutVaultProfile) -> Unit,
   onToggleAppOpenAnimation: (Boolean) -> Unit,
   onToggleReduceMotion: (Boolean) -> Unit,
-  onToggleNotificationCapture: (Boolean) -> Unit,
-  onOpenListenerSettings: () -> Unit,
   onReplaySplash: () -> Unit,
   onOpenHiddenApps: () -> Unit,
   onExportCsv: () -> Unit,
@@ -282,38 +278,7 @@ fun VaultSettingsScreen(
       }
     }
 
-    // 2. Notification Auto-Capture & Controls
-    item {
-      RoseGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = GlowCoralRose, modifier = Modifier.size(18.dp))
-            Text("Notification Auto-Capture", style = MaterialTheme.typography.titleMedium, color = PureWhite)
-          }
-          SettingsToggleRow(
-            title = "Auto-Detect Payout Alerts",
-            subtitle =
-              if (notificationListenerGranted) "Listener permission granted • suggests payouts in Home & Ledger"
-              else "Tap to grant Notification Access (no Accessibility used)",
-            checked = uiState.prefs.notificationAutoCaptureEnabled && notificationListenerGranted,
-            onCheckedChange = { enable ->
-              if (enable && !notificationListenerGranted) {
-                onToggleNotificationCapture(true)
-                onOpenListenerSettings()
-              } else {
-                onToggleNotificationCapture(enable)
-              }
-            },
-            testTag = "toggle_notification_capture",
-          )
-        }
-      }
-    }
-
-    // 3. Motion & Utilities
+    // 2. Motion & Utilities
     item {
       RoseGlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -353,7 +318,7 @@ fun VaultSettingsScreen(
       }
     }
 
-    // 4. Scanner Keywords
+    // 3. Scanner Keywords
     item {
       RoseGlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -380,7 +345,7 @@ fun VaultSettingsScreen(
       }
     }
 
-    // 5. About Card (exact requested attribution)
+    // 4. About Card (exact requested attribution)
     item {
       RoseGlassCard(modifier = Modifier.fillMaxWidth().testTag("about_card")) {
         Row(
