@@ -25,6 +25,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
+data class ScanSummary(
+  val added: Int,
+  val removed: Int,
+  val totalScanned: Int,
+)
+
 class ZafkielRepository(
   private val trackedAppDao: TrackedAppDao,
   private val withdrawalDao: WithdrawalDao,
@@ -44,11 +50,12 @@ class ZafkielRepository(
   private val _diagnostics = MutableStateFlow(ProfileDiagnostics())
   val diagnostics: StateFlow<ProfileDiagnostics> = _diagnostics.asStateFlow()
 
-  suspend fun scanAndClassifyApps(enrichPlayStore: Boolean = true): Int =
+  suspend fun scanAndClassifyApps(enrichPlayStore: Boolean = true): ScanSummary =
     withContext(Dispatchers.IO) {
       val scanned = scanner.scanAllProfiles()
       _installedApps.value = scanned
       _diagnostics.value = scanner.lastDiagnostics
+      val scannedKeys = scanned.map { it.compositeKey }.toSet()
 
       val existingApps = trackedAppDao.getAllAppsOnce()
       // One-time v1 -> v2 backfill so pre-existing Rayole/CashCraft apps get exact rates & roles
@@ -99,8 +106,32 @@ class ZafkielRepository(
         }
       }
 
+      var addedCount = newEntities.size
       if (newEntities.isNotEmpty()) {
         trackedAppDao.insertIgnoreAll(newEntities)
+      }
+
+      // Reconcile uninstalled apps against the fresh scan (preserve records with history)
+      var removedCount = 0
+      if (scanned.isNotEmpty()) {
+        val hasDualProfile = scanner.lastDiagnostics.hasDualProfile
+        for (existing in existingMap.values) {
+          if (scannedKeys.contains(existing.compositeKey)) continue
+          // Keep manual DUAL_APP copies when the device/OEM hides Dual Apps from LauncherApps
+          if (existing.profileKey == ProfileKeys.DUAL_APP && existing.isManualAdd && !hasDualProfile) {
+            continue
+          }
+          val withdrawalCount =
+            withdrawalDao.countWithdrawalsForApp(existing.packageName, existing.profileKey)
+          val offerCoinCount =
+            megaOfferCoinDao.countLogsForCompanion(existing.packageName, existing.profileKey)
+          if (withdrawalCount == 0 && offerCoinCount == 0) {
+            trackedAppDao.deleteApp(existing.packageName, existing.profileKey)
+            removedCount++
+          } else if (!existing.isExcluded) {
+            trackedAppDao.setExcluded(existing.packageName, existing.profileKey, true)
+          }
+        }
       }
 
       // Optional non-blocking background Play Store enrichment for up to 12 uncached likely apps
@@ -151,10 +182,15 @@ class ZafkielRepository(
         }
         if (refreshedEntities.isNotEmpty()) {
           trackedAppDao.insertIgnoreAll(refreshedEntities)
+          addedCount += refreshedEntities.size
         }
       }
 
-      newEntities.size
+      ScanSummary(
+        added = addedCount,
+        removed = removedCount,
+        totalScanned = scanned.size,
+      )
     }
 
   suspend fun trackInstalledApp(app: InstalledAppInfo, asExcluded: Boolean = false) {

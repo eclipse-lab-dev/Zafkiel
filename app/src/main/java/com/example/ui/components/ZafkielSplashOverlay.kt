@@ -97,7 +97,6 @@ private fun SplashContent(
   val welcomeAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
   val taglineAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
   val taglineTracking = remember { Animatable(if (reduceMotion) 0.8f else 4.2f) }
-  val shimmerShift = remember { Animatable(-1f) }
   val overlayAlpha = remember { Animatable(1f) }
 
   val titleChars = remember { "Zafkiel".toList() }
@@ -168,15 +167,6 @@ private fun SplashContent(
           )
         }
       }
-    }
-
-    // Warm white/rose shimmer sweep across title
-    launch {
-      delay(700)
-      shimmerShift.animateTo(
-        targetValue = 2.2f,
-        animationSpec = tween(durationMillis = 980, easing = FastOutSlowInEasing),
-      )
     }
 
     // "Earning & Payout Hub" fade-expand
@@ -333,12 +323,12 @@ private fun SplashContent(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Staggered letter-by-letter 3D spring reveal on "Zafkiel" with shimmer sweep
-        val shimmerBrush =
-          Brush.linearGradient(
-            colors = listOf(PureWhite, GlowCoralRose.copy(alpha = 0.92f), PureWhite, GlowPeachBlush),
-            start = Offset(shimmerShift.value * 240f, 0f),
-            end = Offset((shimmerShift.value + 0.9f) * 240f, 120f),
+        // Staggered letter-by-letter 3D spring reveal on "Zafkiel" with crisp PureWhite text
+        val titleCharStyle =
+          MaterialTheme.typography.displayLarge.copy(
+            fontSize = 48.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = PureWhite,
           )
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -347,23 +337,9 @@ private fun SplashContent(
           titleChars.forEachIndexed { idx, ch ->
             val p = charProgress[idx].value
             val clampedAlpha = p.coerceIn(0f, 1f)
-            val charStyle =
-              if (reduceMotion) {
-                MaterialTheme.typography.displayLarge.copy(
-                  fontSize = 48.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  color = PureWhite,
-                )
-              } else {
-                MaterialTheme.typography.displayLarge.copy(
-                  fontSize = 48.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  brush = shimmerBrush,
-                )
-              }
             Text(
               text = ch.toString(),
-              style = charStyle,
+              style = titleCharStyle,
               modifier =
                 Modifier.graphicsLayer {
                   alpha = clampedAlpha

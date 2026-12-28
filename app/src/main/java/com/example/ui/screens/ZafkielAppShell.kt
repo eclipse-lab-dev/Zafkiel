@@ -37,6 +37,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.ProfileKeys
@@ -97,6 +101,18 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
 
   val triggerCsvExport = {
     csvExportLauncher.launch("zafkiel_withdrawals.csv")
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.rescanOnResume()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   LaunchedEffect(Unit) {
@@ -308,19 +324,6 @@ private fun StickyTopHeader(
   onQuickAdd: () -> Unit,
   onSelectProfile: (String) -> Unit,
 ) {
-  val spinTransition = rememberInfiniteTransition(label = "radar_spin")
-  val radarAngle by
-    spinTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 360f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 1100, easing = LinearEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "radar_angle",
-    )
-
   Column(
     modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -330,13 +333,16 @@ private fun StickyTopHeader(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      GlassCircleButton(
-        icon = Icons.Rounded.Radar,
-        contentDescription = stringResource(R.string.cd_rescan_apps),
-        onClick = onRescan,
-        modifier = Modifier.graphicsLayer { rotationZ = if (uiState.isScanning) radarAngle else 0f },
-        testTag = "header_rescan_button",
-      )
+      if (uiState.isScanning) {
+        SpinningRadarGlassButton(onClick = onRescan)
+      } else {
+        GlassCircleButton(
+          icon = Icons.Rounded.Radar,
+          contentDescription = stringResource(R.string.cd_rescan_apps),
+          onClick = onRescan,
+          testTag = "header_rescan_button",
+        )
+      }
 
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -401,6 +407,29 @@ private fun StickyTopHeader(
     }
     Spacer(modifier = Modifier.height(0.dp))
   }
+}
+
+@Composable
+private fun SpinningRadarGlassButton(onClick: () -> Unit) {
+  val spinTransition = rememberInfiniteTransition(label = "radar_spin")
+  val radarAngle by
+    spinTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 360f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1100, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+      label = "radar_angle",
+    )
+  GlassCircleButton(
+    icon = Icons.Rounded.Radar,
+    contentDescription = stringResource(R.string.cd_rescan_apps),
+    onClick = onClick,
+    modifier = Modifier.graphicsLayer { rotationZ = radarAngle },
+    testTag = "header_rescan_button",
+  )
 }
 
 @Composable

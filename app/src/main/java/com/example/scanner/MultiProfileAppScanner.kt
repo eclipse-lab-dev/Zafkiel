@@ -30,11 +30,12 @@ class MultiProfileAppScanner(private val context: Context) {
     context.getSystemService(Context.USER_SERVICE) as? UserManager
 
   private val iconCache =
-    object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
       override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-  private val componentMap = ConcurrentHashMap<String, Pair<ComponentName, UserHandle>>()
+  @Volatile
+  private var componentMap: Map<String, Pair<ComponentName, UserHandle>> = emptyMap()
   private val profileHandleMap = ConcurrentHashMap<String, UserHandle>()
 
   @Volatile
@@ -50,6 +51,9 @@ class MultiProfileAppScanner(private val context: Context) {
       val profiles = runCatching { service.profiles }.getOrDefault(listOf(myHandle))
       val results = mutableListOf<InstalledAppInfo>()
       val seenKeys = mutableSetOf<String>()
+      val freshComponentMap = HashMap<String, Pair<ComponentName, UserHandle>>()
+      val iconDensity =
+        maxOf(context.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XXXHIGH)
 
       var hasIsland = false
       var hasDual = false
@@ -71,13 +75,24 @@ class MultiProfileAppScanner(private val context: Context) {
           if (!seenKeys.add(compositeKey)) return@forEach
 
           val label = info.label?.toString()?.takeIf { it.isNotBlank() } ?: pkg
-          componentMap[compositeKey] = info.componentName to userHandle
+          freshComponentMap[compositeKey] = info.componentName to userHandle
 
-          // Pre-warm badged icon cache smoothly off the main thread
+          // Pre-warm crisp original-resolution badged icon cache off the main thread
           if (iconCache.get(compositeKey) == null) {
             runCatching {
-              val badged = info.getBadgedIcon(DisplayMetrics.DENSITY_DEFAULT)
-              val bmp = badged.toBitmap(width = 96, height = 96, config = Bitmap.Config.ARGB_8888)
+              val badged = info.getBadgedIcon(iconDensity)
+              val targetPx =
+                if (badged.intrinsicWidth > 0 && badged.intrinsicHeight > 0) {
+                  maxOf(badged.intrinsicWidth, badged.intrinsicHeight).coerceIn(192, 256)
+                } else {
+                  192
+                }
+              val bmp =
+                badged.toBitmap(
+                  width = targetPx,
+                  height = targetPx,
+                  config = Bitmap.Config.ARGB_8888,
+                )
               iconCache.put(compositeKey, bmp)
             }
           }
@@ -91,6 +106,18 @@ class MultiProfileAppScanner(private val context: Context) {
               componentName = info.componentName.flattenToString(),
             ),
           )
+        }
+      }
+
+      // Atomically swap componentMap so uninstalled apps never linger in memory
+      componentMap = freshComponentMap
+
+      // Prune stale iconCache entries not present in the fresh scan
+      // (MAIN icons of installed apps remain in seenKeys for manual DUAL_APP fallback)
+      val cachedKeys = iconCache.snapshot().keys.toList()
+      for (cachedKey in cachedKeys) {
+        if (!seenKeys.contains(cachedKey)) {
+          iconCache.remove(cachedKey)
         }
       }
 

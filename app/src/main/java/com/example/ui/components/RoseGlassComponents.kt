@@ -2,14 +2,8 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.EaseInOutSine
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,11 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,7 +88,6 @@ import com.example.ui.theme.GlowCoralRose
 import com.example.ui.theme.GlowDustyMauve
 import com.example.ui.theme.GlowPeachBlush
 import com.example.ui.theme.GlowSoftRuby
-import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.OpaqueSheetBottom
 import com.example.ui.theme.OpaqueSheetMid
 import com.example.ui.theme.OpaqueSheetTop
@@ -120,97 +114,73 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * Luminous Kurumi RoseGlass full-screen ambient backdrop with 4 GPU-friendly radial glow orbs.
+ * Luminous Kurumi RoseGlass full-screen ambient backdrop cached with drawWithCache
+ * so gradients are allocated once per size change with zero continuous frame ticks.
  */
 @Composable
 fun RoseGlassBackground(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit,
 ) {
-  val reduceMotion = LocalReduceMotion.current
-  val infiniteTransition = rememberInfiniteTransition(label = "rose_ambient")
-  val drift by
-    if (reduceMotion) {
-      remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    } else {
-      infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-          infiniteRepeatable(
-            animation = tween(durationMillis = 8200, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse,
-          ),
-        label = "ambient_drift",
-      )
-    }
-
   Box(
     modifier =
       modifier
         .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(RoseCanvasTop, RoseCanvasMid, RoseCanvasBottom),
-          ),
-        ),
-  ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val w = size.width
-      val h = size.height
-      val offset = if (reduceMotion) 0f else (drift - 0.5f) * 26f
+        .drawWithCache {
+          val w = size.width
+          val h = size.height
 
-      // Top-left luminous Coral-Rose glow (~42% alpha)
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(GlowCoralRose.copy(alpha = 0.42f), Color.Transparent),
-            center = Offset(w * 0.14f + offset, h * 0.08f - offset * 0.6f),
-            radius = w * 0.82f,
-          ),
-        center = Offset(w * 0.14f + offset, h * 0.08f - offset * 0.6f),
-        radius = w * 0.82f,
-      )
+          val backdropBrush =
+            Brush.verticalGradient(
+              colors = listOf(RoseCanvasTop, RoseCanvasMid, RoseCanvasBottom),
+            )
 
-      // Top-right warm Peach-Blush glow (~38% alpha)
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(GlowPeachBlush.copy(alpha = 0.38f), Color.Transparent),
-            center = Offset(w * 0.90f - offset, h * 0.14f + offset * 0.5f),
-            radius = w * 0.72f,
-          ),
-        center = Offset(w * 0.90f - offset, h * 0.14f + offset * 0.5f),
-        radius = w * 0.72f,
-      )
+          val coralCenter = Offset(w * 0.14f, h * 0.08f)
+          val coralRadius = w * 0.82f
+          val coralBrush =
+            Brush.radialGradient(
+              colors = listOf(GlowCoralRose.copy(alpha = 0.42f), Color.Transparent),
+              center = coralCenter,
+              radius = coralRadius,
+            )
 
-      // Bottom-right soft Ruby-Rose glow (~32% alpha)
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(GlowSoftRuby.copy(alpha = 0.32f), Color.Transparent),
-            center = Offset(w * 0.88f + offset * 0.7f, h * 0.84f - offset),
-            radius = w * 0.80f,
-          ),
-        center = Offset(w * 0.88f + offset * 0.7f, h * 0.84f - offset),
-        radius = w * 0.80f,
-      )
+          val peachCenter = Offset(w * 0.90f, h * 0.14f)
+          val peachRadius = w * 0.72f
+          val peachBrush =
+            Brush.radialGradient(
+              colors = listOf(GlowPeachBlush.copy(alpha = 0.38f), Color.Transparent),
+              center = peachCenter,
+              radius = peachRadius,
+            )
 
-      // Bottom-left dusty Mauve-Rose glow (~36% alpha)
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(GlowDustyMauve.copy(alpha = 0.36f), Color.Transparent),
-            center = Offset(w * 0.12f - offset * 0.6f, h * 0.78f + offset * 0.6f),
-            radius = w * 0.78f,
-          ),
-        center = Offset(w * 0.12f - offset * 0.6f, h * 0.78f + offset * 0.6f),
-        radius = w * 0.78f,
-      )
-    }
+          val rubyCenter = Offset(w * 0.88f, h * 0.84f)
+          val rubyRadius = w * 0.80f
+          val rubyBrush =
+            Brush.radialGradient(
+              colors = listOf(GlowSoftRuby.copy(alpha = 0.32f), Color.Transparent),
+              center = rubyCenter,
+              radius = rubyRadius,
+            )
 
-    content()
-  }
+          val mauveCenter = Offset(w * 0.12f, h * 0.78f)
+          val mauveRadius = w * 0.78f
+          val mauveBrush =
+            Brush.radialGradient(
+              colors = listOf(GlowDustyMauve.copy(alpha = 0.36f), Color.Transparent),
+              center = mauveCenter,
+              radius = mauveRadius,
+            )
+
+          onDrawBehind {
+            drawRect(brush = backdropBrush)
+            drawCircle(brush = coralBrush, center = coralCenter, radius = coralRadius)
+            drawCircle(brush = peachBrush, center = peachCenter, radius = peachRadius)
+            drawCircle(brush = rubyBrush, center = rubyCenter, radius = rubyRadius)
+            drawCircle(brush = mauveBrush, center = mauveCenter, radius = mauveRadius)
+          }
+        },
+    content = content,
+  )
 }
 
 /**
@@ -349,18 +319,6 @@ fun ActivePillChip(
     Row(
       modifier =
         Modifier
-          .then(
-            if (selected) {
-              Modifier.shadow(
-                elevation = 10.dp,
-                shape = shape,
-                ambientColor = PureWhite.copy(alpha = 0.45f),
-                spotColor = GlowCoralRose.copy(alpha = 0.55f),
-              )
-            } else {
-              Modifier
-            },
-          )
           .clip(shape)
           .background(bgColor, shape)
           .border(BorderStroke(1.dp, borderColor), shape)
@@ -408,14 +366,6 @@ fun OpaqueRoseSheet(
           ),
           sheetShape,
         )
-        .drawBehind {
-          drawLine(
-            color = GlassBorder,
-            start = Offset(0f, 0.5f),
-            end = Offset(size.width, 0.5f),
-            strokeWidth = 2f,
-          )
-        }
         .border(BorderStroke(1.dp, GlassBorderSubtle), sheetShape)
         .navigationBarsPadding()
         .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -515,7 +465,7 @@ fun ZafkielAppIcon(
         val drawable =
           ResourcesCompat.getDrawable(context.resources, R.mipmap.ic_launcher, context.theme)
             ?: context.packageManager.getApplicationIcon(context.applicationInfo)
-        drawable.toBitmap(width = 192, height = 192, config = Bitmap.Config.ARGB_8888).asImageBitmap()
+        drawable.toBitmap(width = 384, height = 384, config = Bitmap.Config.ARGB_8888).asImageBitmap()
       }.getOrNull()
     }
 
@@ -524,6 +474,7 @@ fun ZafkielAppIcon(
       bitmap = iconBitmap,
       contentDescription = contentDescription,
       contentScale = ContentScale.Crop,
+      filterQuality = FilterQuality.High,
       modifier = modifier.size(size).clip(CircleShape),
     )
   } else {
@@ -573,6 +524,7 @@ fun AppBadgedIcon(
         bitmap = imageBitmap,
         contentDescription = appName,
         contentScale = ContentScale.Crop,
+        filterQuality = FilterQuality.High,
         modifier = Modifier.fillMaxSize().clip(shape),
       )
     } else {

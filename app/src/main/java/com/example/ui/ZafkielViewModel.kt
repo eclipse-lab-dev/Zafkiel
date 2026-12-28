@@ -15,6 +15,7 @@ import com.example.data.local.WithdrawalStatuses
 import com.example.data.local.ZafkielDatabase
 import com.example.data.local.ZafkielPrefsState
 import com.example.data.local.ZafkielPreferences
+import com.example.data.repository.ScanSummary
 import com.example.data.repository.ZafkielRepository
 import com.example.scanner.InstalledAppInfo
 import com.example.scanner.LaunchResult
@@ -242,6 +243,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
   private var autoRefreshJob: Job? = null
+  private var lastAutoRescanMs: Long = 0L
 
   val uiState: StateFlow<ZafkielUiState> =
     combine(
@@ -485,18 +487,30 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   fun rescanApps(userInitiated: Boolean = true) {
     if (modalState.value.isScanning) return
+    lastAutoRescanMs = System.currentTimeMillis()
     viewModelScope.launch {
       modalState.value = modalState.value.copy(isScanning = true)
-      val added =
-        runCatching { repository.scanAndClassifyApps(enrichPlayStore = true) }.getOrDefault(0)
+      val summary =
+        runCatching { repository.scanAndClassifyApps(enrichPlayStore = true) }
+          .getOrDefault(ScanSummary(added = 0, removed = 0, totalScanned = 0))
       modalState.value = modalState.value.copy(isScanning = false)
       if (userInitiated) {
+        val parts = buildList {
+          if (summary.added > 0) add("+${summary.added} added")
+          if (summary.removed > 0) add("-${summary.removed} removed")
+        }
         val msg =
-          if (added > 0) "Scan complete • Added $added new earning app(s)"
+          if (parts.isNotEmpty()) "Scan complete • ${parts.joinToString(", ")}"
           else "Scan complete • All profiles up to date"
         _snackbarEvents.tryEmit(msg)
       }
     }
+  }
+
+  fun rescanOnResume() {
+    val now = System.currentTimeMillis()
+    if (modalState.value.isScanning || now - lastAutoRescanMs < AUTO_RESCAN_COOLDOWN_MS) return
+    rescanApps(userInitiated = false)
   }
 
   fun openLogSheet(targetApp: TrackedAppEntity? = null) {
@@ -684,4 +698,8 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   fun getAppIcon(packageName: String, profileKey: String): Bitmap? =
     repository.getAppIcon(packageName, profileKey)
+
+  companion object {
+    private const val AUTO_RESCAN_COOLDOWN_MS = 3_000L
+  }
 }

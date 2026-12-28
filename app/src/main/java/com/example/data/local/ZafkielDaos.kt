@@ -56,6 +56,9 @@ interface WithdrawalDao {
 
   @Query("DELETE FROM withdrawals WHERE id = :id")
   suspend fun deleteById(id: Long)
+
+  @Query("SELECT COUNT(*) FROM withdrawals WHERE appPackageName = :packageName AND appProfileKey = :profileKey")
+  suspend fun countWithdrawalsForApp(packageName: String, profileKey: String): Int
 }
 
 @Dao
@@ -88,4 +91,9 @@ interface MegaOfferCoinDao {
 
   @Query("DELETE FROM mega_offer_coins WHERE id = :id")
   suspend fun deleteById(id: Long)
+
+  @Query(
+    "SELECT COUNT(*) FROM mega_offer_coins WHERE companionAppPackageName = :packageName AND companionAppProfileKey = :profileKey",
+  )
+  suspend fun countLogsForCompanion(packageName: String, profileKey: String): Int
 }

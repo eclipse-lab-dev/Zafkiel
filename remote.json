@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 4,
-  "latestVersionName": "1.0.3",
+  "latestVersionCode": 5,
+  "latestVersionName": "1.0.4",
   "apkUrl": "https://github.com/eclipse-lab-dev/Zafkiel/releases/latest/download/Zafkiel-release.apk",
-  "releaseNotes": "Migrated applicationId to dev.zafkiel.app and removed BIND_NOTIFICATION_LISTENER_SERVICE to avoid Play Protect blocking sideloaded builds. Preserves RoseGlass UI, Room DB, Rayole presets, payout tiers, Mega Offer coin tracker, encrypted vault, and CSV export."
+  "releaseNotes": "Performance, HD icon, jagged-edge, and uninstall-sync update: 32 MB atomic icon cache, crisp high-density app icons with high-quality filtering, cached RoseGlass backdrop brushes, idle animation elimination, sharper splash title rendering, and debounced ON_RESUME uninstall reconciliation."
 }
