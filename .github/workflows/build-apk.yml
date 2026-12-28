@@ -132,3 +132,20 @@ jobs:
           name: Zafkiel-debug-apk
           path: Zafkiel-debug.apk
           if-no-files-found: error
+
+      - name: Publish debug pre-release
+        if: steps.signing.outputs.mode == 'debug'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.app_version.outputs.version_name }}-debug
+          name: Zafkiel v${{ steps.app_version.outputs.version_name }} (Debug)
+          prerelease: true
+          make_latest: "false"
+          files: Zafkiel-debug.apk
+          body: |
+            Temporary **debug build** generated because no repository signing secrets are configured yet.
+
+            - Download `Zafkiel-debug.apk` below to install and test.
+            - Note: Debug builds are signed with a temporary CI key, so in-place updates between CI runs may fail with a signature mismatch.
+            - To publish stable signed `Zafkiel-release.apk` releases (and enable the in-app updater), add all 4 secrets in **Settings → Secrets and variables → Actions**:
+              `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
