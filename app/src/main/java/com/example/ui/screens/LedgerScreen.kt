@@ -4,17 +4,19 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -22,22 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,22 +50,25 @@ import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
 import com.example.data.local.WithdrawalStatuses
+import com.example.notifications.PayoutSuggestion
 import com.example.ui.ZafkielUiState
 import com.example.ui.components.ActivePillChip
 import com.example.ui.components.AppBadgedIcon
 import com.example.ui.components.GlassCircleButton
+import com.example.ui.components.PayoutSuggestionBanner
 import com.example.ui.components.ProfileBadgePill
 import com.example.ui.components.RoseGlassCard
 import com.example.ui.components.ScrollablePillRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatRupees
+import com.example.ui.theme.AccentRoseGold
+import com.example.ui.theme.DeepWineInk
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassBorderSoft
 import com.example.ui.theme.GlassPillInactive
-import com.example.ui.theme.GlowCoralRose
 import com.example.ui.theme.MutedRoseText
-import com.example.ui.theme.OpaqueSheetMid
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.StatusReceivedText
 import com.example.ui.theme.SubtleRoseText
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,62 +77,97 @@ import java.util.Locale
 @Composable
 fun LedgerScreen(
   uiState: ZafkielUiState,
+  suggestions: List<PayoutSuggestion>,
   getAppIcon: (String, String) -> Bitmap?,
   onSearchChange: (String) -> Unit,
   onSelectStatusFilter: (String) -> Unit,
-  onUpdateStatus: (Long, String) -> Unit,
-  onDeleteWithdrawal: (Long) -> Unit,
+  onEditWithdrawal: (WithdrawalEntity) -> Unit,
+  onMarkReceived: (Long) -> Unit,
+  onExportCsv: () -> Unit,
+  onAcceptSuggestion: (PayoutSuggestion) -> Unit,
+  onDismissSuggestion: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appsByKey = remember(uiState.trackedApps) { uiState.trackedApps.associateBy { it.compositeKey } }
-  var pendingDelete by remember { mutableStateOf<WithdrawalEntity?>(null) }
+  val rows = uiState.filteredLedgerWithdrawals
+  val filteredReceived = remember(rows) { rows.filter { it.status == WithdrawalStatuses.RECEIVED }.sumOf { it.amount } }
+  val filteredPending = remember(rows) { rows.filter { it.status == WithdrawalStatuses.PENDING }.sumOf { it.amount } }
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
-      OutlinedTextField(
-        value = uiState.ledgerSearchQuery,
-        onValueChange = onSearchChange,
-        placeholder = { Text("Search app, method, or note", color = SubtleRoseText) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PureWhite) },
-        trailingIcon = {
-          if (uiState.ledgerSearchQuery.isNotEmpty()) {
-            GlassCircleButton(
-              icon = Icons.Rounded.Close,
-              contentDescription = stringResource(R.string.cd_clear_search),
-              onClick = { onSearchChange("") },
-              visualSize = 30.dp,
-              iconSize = 15.dp,
-              backgroundColor = Color.Transparent,
-              borderColor = Color.Transparent,
-            )
-          }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(24.dp),
-        colors =
-          OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = GlassPillInactive,
-            unfocusedContainerColor = GlassPillInactive,
-            focusedBorderColor = PureWhite.copy(alpha = 0.6f),
-            unfocusedBorderColor = GlassBorderSoft,
-            focusedTextColor = PureWhite,
-            unfocusedTextColor = PureWhite,
-            cursorColor = PureWhite,
-          ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("ledger_search_input"),
-      )
+    // Optional notification payout suggestion banner
+    suggestions.firstOrNull()?.let { latest ->
+      item(key = "suggestion_${latest.id}") {
+        PayoutSuggestionBanner(
+          suggestion = latest,
+          onLog = onAcceptSuggestion,
+          onDismiss = onDismissSuggestion,
+          modifier = Modifier.padding(horizontal = 16.dp),
+        )
+      }
     }
 
+    // Search bar + Export CSV button
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = uiState.ledgerSearchQuery,
+          onValueChange = onSearchChange,
+          placeholder = { Text("App, company, method, UTR…", color = SubtleRoseText, maxLines = 1) },
+          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PureWhite) },
+          trailingIcon = {
+            if (uiState.ledgerSearchQuery.isNotEmpty()) {
+              GlassCircleButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.cd_clear_search),
+                onClick = { onSearchChange("") },
+                visualSize = 30.dp,
+                iconSize = 15.dp,
+                backgroundColor = Color.Transparent,
+                borderColor = Color.Transparent,
+              )
+            }
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = GlassPillInactive,
+              unfocusedContainerColor = GlassPillInactive,
+              focusedBorderColor = PureWhite.copy(alpha = 0.6f),
+              unfocusedBorderColor = GlassBorderSoft,
+              focusedTextColor = PureWhite,
+              unfocusedTextColor = PureWhite,
+              cursorColor = PureWhite,
+            ),
+          modifier = Modifier.weight(1f).testTag("ledger_search_input"),
+        )
+
+        GlassCircleButton(
+          icon = Icons.Rounded.FileDownload,
+          contentDescription = "Export CSV",
+          onClick = onExportCsv,
+          visualSize = 44.dp,
+          iconSize = 20.dp,
+          testTag = "ledger_export_csv_button",
+        )
+      }
+    }
+
+    // Status filter pills
     item {
       ScrollablePillRow {
         listOf(
             ZafkielUiState.STATUS_ALL to "All",
-            WithdrawalStatuses.RECEIVED to "Received",
             WithdrawalStatuses.PENDING to "Pending",
+            WithdrawalStatuses.RECEIVED to "Received",
             WithdrawalStatuses.FAILED to "Failed",
           )
           .forEach { (key, label) ->
@@ -145,7 +181,24 @@ fun LedgerScreen(
       }
     }
 
-    val rows = uiState.filteredLedgerWithdrawals
+    // Summary bar (Received, Pending, Count)
+    item {
+      RoseGlassCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        cornerRadius = 22.dp,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          SummaryMetric("Received", formatRupees(filteredReceived), StatusReceivedText)
+          SummaryMetric("Pending", formatRupees(filteredPending), AccentRoseGold)
+          SummaryMetric("Entries", "${rows.size}", PureWhite)
+        }
+      }
+    }
+
     if (rows.isEmpty()) {
       item {
         RoseGlassCard(modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
@@ -167,7 +220,7 @@ fun LedgerScreen(
             }
             Text("No ledger entries found", style = MaterialTheme.typography.titleMedium, color = PureWhite)
             Text(
-              text = "Try adjusting your profile/status filters or log a new withdrawal.",
+              text = "Adjust your profile or status filters, or tap the center + button to log a payout.",
               style = MaterialTheme.typography.bodyMedium,
               color = MutedRoseText,
             )
@@ -181,38 +234,25 @@ fun LedgerScreen(
           withdrawal = item,
           app = app,
           iconBitmap = getAppIcon(item.appPackageName, item.appProfileKey),
-          onMarkReceived = { onUpdateStatus(item.id, WithdrawalStatuses.RECEIVED) },
-          onMarkPending = { onUpdateStatus(item.id, WithdrawalStatuses.PENDING) },
-          onRequestDelete = { pendingDelete = item },
+          onClick = { onEditWithdrawal(item) },
+          onMarkReceived = { onMarkReceived(item.id) },
           modifier = Modifier.padding(horizontal = 16.dp),
         )
       }
     }
   }
+}
 
-  pendingDelete?.let { entry ->
-    AlertDialog(
-      onDismissRequest = { pendingDelete = null },
-      containerColor = OpaqueSheetMid,
-      titleContentColor = PureWhite,
-      textContentColor = MutedRoseText,
-      title = { Text("Delete withdrawal?") },
-      text = { Text("Remove ${formatRupees(entry.amount)} via ${entry.method} from your ledger?") },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            onDeleteWithdrawal(entry.id)
-            pendingDelete = null
-          },
-        ) {
-          Text("Delete", color = GlowCoralRose, fontWeight = FontWeight.Bold)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { pendingDelete = null }) {
-          Text("Cancel", color = PureWhite)
-        }
-      },
+@Composable
+private fun SummaryMetric(label: String, value: String, valueColor: Color) {
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(text = label, style = MaterialTheme.typography.labelSmall, color = SubtleRoseText)
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+      color = valueColor,
+      maxLines = 1,
     )
   }
 }
@@ -222,19 +262,27 @@ private fun LedgerItemCard(
   withdrawal: WithdrawalEntity,
   app: TrackedAppEntity?,
   iconBitmap: Bitmap?,
+  onClick: () -> Unit,
   onMarkReceived: () -> Unit,
-  onMarkPending: () -> Unit,
-  onRequestDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appName = app?.appName ?: withdrawal.appPackageName.substringAfterLast(".")
+  val companyName = app?.companyName.orEmpty()
   val profileLabel = app?.profileLabel ?: ProfileKeys.defaultLabel(withdrawal.appProfileKey)
   val formattedDate =
     remember(withdrawal.timestamp) {
       SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale.getDefault()).format(Date(withdrawal.timestamp))
     }
+  val pendingAge =
+    remember(withdrawal.timestamp, withdrawal.status) {
+      if (withdrawal.status == WithdrawalStatuses.PENDING) formatPendingAge(withdrawal.timestamp) else null
+    }
 
-  RoseGlassCard(modifier = modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+  RoseGlassCard(
+    modifier = modifier.fillMaxWidth().testTag("ledger_row_${withdrawal.id}"),
+    cornerRadius = 24.dp,
+    onClick = onClick,
+  ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -263,11 +311,20 @@ private fun LedgerItemCard(
             ProfileBadgePill(profileKey = withdrawal.appProfileKey, profileLabel = profileLabel)
           }
           Text(
-            text = "${withdrawal.method} • $formattedDate",
+            text = buildString {
+              append(withdrawal.method)
+              if (companyName.isNotBlank()) append(" • $companyName")
+            },
             style = MaterialTheme.typography.bodySmall,
-            color = SubtleRoseText,
+            color = MutedRoseText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = formattedDate,
+            style = MaterialTheme.typography.labelSmall,
+            color = SubtleRoseText,
+            maxLines = 1,
           )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -283,43 +340,77 @@ private fun LedgerItemCard(
 
       if (withdrawal.note.isNotBlank()) {
         Text(
-          text = withdrawal.note,
+          text = "Ref: ${withdrawal.note}",
           style = MaterialTheme.typography.bodySmall,
           color = MutedRoseText,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (withdrawal.status != WithdrawalStatuses.RECEIVED) {
-          GlassCircleButton(
-            icon = Icons.Rounded.CheckCircle,
-            contentDescription = "Mark received",
-            onClick = onMarkReceived,
-            visualSize = 36.dp,
-            iconSize = 17.dp,
-          )
-        } else {
-          GlassCircleButton(
-            icon = Icons.Rounded.Schedule,
-            contentDescription = "Mark pending",
-            onClick = onMarkPending,
-            visualSize = 36.dp,
-            iconSize = 17.dp,
-          )
+      if (pendingAge != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = AccentRoseGold, modifier = Modifier.size(14.dp))
+            Text(
+              text = "Pending $pendingAge",
+              style = MaterialTheme.typography.labelSmall,
+              color = AccentRoseGold,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+
+          // 1-tap quick Mark Received pill on pending rows
+          Box(
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMarkReceived),
+            contentAlignment = Alignment.CenterEnd,
+          ) {
+            Row(
+              modifier =
+                Modifier
+                  .clip(CircleShape)
+                  .background(PureWhite, CircleShape)
+                  .padding(horizontal = 12.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = DeepWineInk, modifier = Modifier.size(14.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text(
+                text = "Mark Received",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = DeepWineInk,
+              )
+            }
+          }
         }
-        Spacer(modifier = Modifier.size(4.dp))
-        GlassCircleButton(
-          icon = Icons.Rounded.DeleteOutline,
-          contentDescription = stringResource(R.string.cd_delete_entry),
-          onClick = onRequestDelete,
-          visualSize = 36.dp,
-          iconSize = 17.dp,
-        )
       }
     }
+  }
+}
+
+private fun formatPendingAge(timestampMs: Long): String {
+  val diffMs = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
+  val totalMinutes = diffMs / 60_000L
+  val totalHours = totalMinutes / 60L
+  val days = totalHours / 24L
+  val remHours = totalHours % 24L
+  return when {
+    days > 0 -> "${days}d ${remHours}h"
+    totalHours > 0 -> "${totalHours}h ago"
+    totalMinutes > 0 -> "${totalMinutes}m ago"
+    else -> "just now"
   }
 }

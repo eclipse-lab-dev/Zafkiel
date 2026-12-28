@@ -71,11 +71,15 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
   uiState: ZafkielUiState,
+  suggestions: List<com.example.notifications.PayoutSuggestion>,
   getAppIcon: (String, String) -> Bitmap?,
   onSelectMethod: (String) -> Unit,
   onOpenLogSheet: () -> Unit,
+  onEditWithdrawal: (WithdrawalEntity) -> Unit,
   onOpenLedger: () -> Unit,
   onOpenApps: () -> Unit,
+  onAcceptSuggestion: (com.example.notifications.PayoutSuggestion) -> Unit,
+  onDismissSuggestion: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appsByKey = remember(uiState.trackedApps) { uiState.trackedApps.associateBy { it.compositeKey } }
@@ -90,6 +94,18 @@ fun DashboardScreen(
     contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    // Optional notification payout suggestion banner
+    suggestions.firstOrNull()?.let { latest ->
+      item(key = "home_suggestion_${latest.id}") {
+        com.example.ui.components.PayoutSuggestionBanner(
+          suggestion = latest,
+          onLog = onAcceptSuggestion,
+          onDismiss = onDismissSuggestion,
+          modifier = Modifier.padding(horizontal = 16.dp),
+        )
+      }
+    }
+
     // 1. Zafkiel Avatar Hero Card with soft rose-white settlement progress bar
     item {
       RoseGlassCard(
@@ -312,7 +328,7 @@ fun DashboardScreen(
           withdrawal = withdrawal,
           app = app,
           iconBitmap = getAppIcon(withdrawal.appPackageName, withdrawal.appProfileKey),
-          onClick = onOpenLedger,
+          onClick = { onEditWithdrawal(withdrawal) },
           modifier = Modifier.padding(horizontal = 16.dp),
         )
       }

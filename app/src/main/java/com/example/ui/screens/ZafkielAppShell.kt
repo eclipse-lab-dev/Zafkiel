@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,6 +37,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -48,9 +51,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.ProfileKeys
+import com.example.data.local.WithdrawalStatuses
 import com.example.ui.ZafkielUiState
 import com.example.ui.ZafkielViewModel
 import com.example.ui.components.ActivePillChip
@@ -61,6 +68,9 @@ import com.example.ui.components.ZafkielFloatingDock
 import com.example.ui.components.ZafkielSplashOverlay
 import com.example.ui.components.ZafkielTab
 import com.example.ui.components.formatRupees
+import com.example.ui.sheets.EditAppSheet
+import com.example.ui.sheets.HiddenAppsSheet
+import com.example.ui.sheets.LogWithdrawalSheet
 import com.example.ui.theme.GlassBorderSoft
 import com.example.ui.theme.GlassPillInactive
 import com.example.ui.theme.MutedRoseText
@@ -71,7 +81,37 @@ import com.example.ui.theme.SubtleRoseText
 @Composable
 fun ZafkielAppShell(viewModel: ZafkielViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val vaultProfiles by viewModel.vaultProfiles.collectAsStateWithLifecycle()
+  val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+  val listenerGranted by viewModel.notificationListenerGranted.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  // SAF launcher for offline UTF-8 CSV export (zero storage permissions)
+  val csvExportLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.exportWithdrawalsCsv(uri)
+      }
+    }
+
+  val triggerCsvExport = {
+    csvExportLauncher.launch("zafkiel_withdrawals.csv")
+  }
+
+  // Refresh NotificationListener permission state whenever app returns to foreground
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.refreshNotificationPermission()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   LaunchedEffect(Unit) {
     viewModel.snackbarEvents.collect { msg ->
@@ -87,10 +127,7 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
   Box(modifier = Modifier.fillMaxSize()) {
     RoseGlassBackground(modifier = Modifier.fillMaxSize()) {
       Column(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
       ) {
         // Shared Sticky Top Header
         StickyTopHeader(
@@ -111,11 +148,15 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
             ZafkielTab.HOME ->
               DashboardScreen(
                 uiState = uiState,
+                suggestions = suggestions,
                 getAppIcon = viewModel::getAppIcon,
                 onSelectMethod = viewModel::setMethodFilter,
                 onOpenLogSheet = { viewModel.openLogSheet(null) },
+                onEditWithdrawal = viewModel::openEditWithdrawal,
                 onOpenLedger = { viewModel.selectTab(ZafkielTab.LEDGER) },
                 onOpenApps = { viewModel.selectTab(ZafkielTab.APPS) },
+                onAcceptSuggestion = viewModel::acceptSuggestion,
+                onDismissSuggestion = viewModel::dismissSuggestion,
               )
 
             ZafkielTab.APPS ->
@@ -135,20 +176,32 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
             ZafkielTab.LEDGER ->
               LedgerScreen(
                 uiState = uiState,
+                suggestions = suggestions,
                 getAppIcon = viewModel::getAppIcon,
                 onSearchChange = viewModel::setLedgerSearchQuery,
                 onSelectStatusFilter = viewModel::setLedgerStatusFilter,
-                onUpdateStatus = viewModel::updateWithdrawalStatus,
-                onDeleteWithdrawal = viewModel::deleteWithdrawal,
+                onEditWithdrawal = viewModel::openEditWithdrawal,
+                onMarkReceived = { id -> viewModel.updateWithdrawalStatus(id, WithdrawalStatuses.RECEIVED) },
+                onExportCsv = triggerCsvExport,
+                onAcceptSuggestion = viewModel::acceptSuggestion,
+                onDismissSuggestion = viewModel::dismissSuggestion,
               )
 
             ZafkielTab.VAULT ->
               VaultSettingsScreen(
                 uiState = uiState,
+                vaultProfiles = vaultProfiles,
+                notificationListenerGranted = listenerGranted,
+                onSaveVaultProfile = viewModel::saveVaultProfile,
                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimationEnabled,
                 onToggleReduceMotion = viewModel::setReduceMotion,
+                onToggleNotificationCapture = viewModel::setNotificationAutoCaptureEnabled,
+                onOpenListenerSettings = viewModel::openListenerSettings,
                 onReplaySplash = viewModel::replaySplash,
+                onOpenHiddenApps = viewModel::openHiddenAppsSheet,
+                onExportCsv = triggerCsvExport,
                 onSaveCustomKeywords = viewModel::saveCustomKeywords,
+                onShowMessage = viewModel::showMessage,
               )
           }
         }
@@ -182,17 +235,23 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
     if (uiState.showLogSheet) {
       LogWithdrawalSheet(
         activeApps = uiState.activeApps,
-        initialTarget = uiState.logTargetApp,
+        editingWithdrawal = uiState.editingWithdrawal,
+        prefill = uiState.logPrefill,
         onDismiss = viewModel::closeLogSheet,
-        onSave = viewModel::logWithdrawal,
+        onSaveNew = viewModel::logWithdrawal,
+        onUpdateExisting = viewModel::updateWithdrawal,
+        onDeleteExisting = viewModel::deleteWithdrawal,
       )
     }
 
     uiState.editingApp?.let { target ->
       EditAppSheet(
         app = target,
+        allTrackedApps = uiState.trackedApps,
         onDismiss = viewModel::closeEditApp,
         onSave = viewModel::updateApp,
+        onAddDualAppCopy = viewModel::addDualAppCopy,
+        onSetExcluded = viewModel::setAppExcluded,
       )
     }
 
@@ -205,6 +264,15 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
         onAddApp = { viewModel.trackInstalledApp(it, asExcluded = false) },
         onExcludeApp = { viewModel.trackInstalledApp(it, asExcluded = true) },
         onDismiss = viewModel::closeAddAllAppsSheet,
+      )
+    }
+
+    if (uiState.showHiddenAppsSheet) {
+      HiddenAppsSheet(
+        hiddenApps = uiState.hiddenApps,
+        getAppIcon = viewModel::getAppIcon,
+        onRestore = { viewModel.setAppExcluded(it, false) },
+        onDismiss = viewModel::closeHiddenAppsSheet,
       )
     }
 
@@ -242,7 +310,6 @@ private fun StickyTopHeader(
     modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Title row: Radar rescan | Zafkiel / MAIN SPACE • ISLAND | Quick +
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -252,10 +319,7 @@ private fun StickyTopHeader(
         icon = Icons.Rounded.Radar,
         contentDescription = stringResource(R.string.cd_rescan_apps),
         onClick = onRescan,
-        modifier =
-          Modifier.graphicsLayer {
-            rotationZ = if (uiState.isScanning) radarAngle else 0f
-          },
+        modifier = Modifier.graphicsLayer { rotationZ = if (uiState.isScanning) radarAngle else 0f },
         testTag = "header_rescan_button",
       )
 
@@ -283,7 +347,6 @@ private fun StickyTopHeader(
       )
     }
 
-    // Top 3 full-pill frosted status capsules: Received ₹, Pending ₹, Tracked Apps
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,7 +368,6 @@ private fun StickyTopHeader(
       )
     }
 
-    // Profile Filter Pills: All Profiles | Main Space | Island | Dual App
     ScrollablePillRow {
       listOf(
           ZafkielUiState.PROFILE_ALL to stringResource(R.string.filter_all_profiles),

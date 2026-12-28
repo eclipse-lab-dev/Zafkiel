@@ -2,24 +2,34 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CsvExporter
 import com.example.data.local.AppRoles
 import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
+import com.example.data.local.WithdrawalSources
 import com.example.data.local.WithdrawalStatuses
 import com.example.data.local.ZafkielDatabase
 import com.example.data.local.ZafkielPrefsState
 import com.example.data.local.ZafkielPreferences
 import com.example.data.repository.ZafkielRepository
+import com.example.notifications.PayoutSuggestion
+import com.example.notifications.PayoutSuggestionHub
+import com.example.notifications.ZafkielNotificationListener
 import com.example.scanner.InstalledAppInfo
 import com.example.scanner.LaunchResult
 import com.example.scanner.MultiProfileAppScanner
 import com.example.scanner.PlayStoreMetadataFetcher
 import com.example.scanner.ProfileDiagnostics
 import com.example.scanner.RayoleClassifier
+import com.example.security.PayoutVaultProfile
+import com.example.security.PayoutVaultRepository
 import com.example.ui.components.ZafkielTab
+import com.example.ui.sheets.WithdrawalPrefill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,9 +38,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ZafkielUiState(
   val selectedTab: ZafkielTab = ZafkielTab.HOME,
@@ -50,12 +62,17 @@ data class ZafkielUiState(
   val showSplash: Boolean = true,
   val replaySplashTrigger: Int = 0,
   val showLogSheet: Boolean = false,
-  val logTargetApp: TrackedAppEntity? = null,
+  val logPrefill: WithdrawalPrefill? = null,
+  val editingWithdrawal: WithdrawalEntity? = null,
   val editingApp: TrackedAppEntity? = null,
   val showAddAllAppsSheet: Boolean = false,
+  val showHiddenAppsSheet: Boolean = false,
 ) {
   val activeApps: List<TrackedAppEntity>
     get() = trackedApps.filter { !it.isExcluded }
+
+  val hiddenApps: List<TrackedAppEntity>
+    get() = trackedApps.filter { it.isExcluded }
 
   val filteredAppsByProfile: List<TrackedAppEntity>
     get() =
@@ -119,10 +136,13 @@ data class ZafkielUiState(
       val appsByKey = trackedApps.associateBy { it.compositeKey }
       return filteredWithdrawalsByProfile.filter { w ->
         val statusOk = ledgerStatusFilter == STATUS_ALL || w.status == ledgerStatusFilter
-        val appName = appsByKey[w.appCompositeKey]?.appName.orEmpty().lowercase()
+        val app = appsByKey[w.appCompositeKey]
+        val appName = app?.appName.orEmpty().lowercase()
+        val companyName = app?.companyName.orEmpty().lowercase()
         val queryOk =
           q.isEmpty() ||
             appName.contains(q) ||
+            companyName.contains(q) ||
             w.method.lowercase().contains(q) ||
             w.note.lowercase().contains(q) ||
             w.appPackageName.lowercase().contains(q)
@@ -167,9 +187,11 @@ private data class ModalState(
   val showSplash: Boolean = true,
   val replaySplashTrigger: Int = 0,
   val showLogSheet: Boolean = false,
-  val logTargetApp: TrackedAppEntity? = null,
+  val logPrefill: WithdrawalPrefill? = null,
+  val editingWithdrawal: WithdrawalEntity? = null,
   val editingApp: TrackedAppEntity? = null,
   val showAddAllAppsSheet: Boolean = false,
+  val showHiddenAppsSheet: Boolean = false,
 )
 
 class ZafkielViewModel(application: Application) : AndroidViewModel(application) {
@@ -177,6 +199,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   private val preferences = ZafkielPreferences(application)
   private val scanner = MultiProfileAppScanner(application)
   private val playStoreFetcher = PlayStoreMetadataFetcher()
+  private val vaultRepository = PayoutVaultRepository(application)
 
   private val repository =
     ZafkielRepository(
@@ -191,10 +214,15 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   private val navState = MutableStateFlow(LocalNavState())
   private val modalState =
     MutableStateFlow(
-      ModalState(
-        showSplash = preferences.state.value.appOpenAnimationEnabled,
-      ),
+      ModalState(showSplash = preferences.state.value.appOpenAnimationEnabled),
     )
+
+  private val _notificationListenerGranted =
+    MutableStateFlow(ZafkielNotificationListener.isListenerPermissionGranted(application))
+  val notificationListenerGranted: StateFlow<Boolean> = _notificationListenerGranted.asStateFlow()
+
+  val vaultProfiles: StateFlow<Map<String, PayoutVaultProfile>> = vaultRepository.profiles
+  val suggestions: StateFlow<List<PayoutSuggestion>> = PayoutSuggestionHub.suggestions
 
   private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -211,6 +239,9 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
           Triple(a, b, c)
         },
       ) { nav, modal, tracked, withdrawals, extra ->
+        PayoutSuggestionHub.trackedPackages =
+          tracked.filter { !it.isExcluded }.map { it.packageName }.toSet()
+
         ZafkielUiState(
           selectedTab = nav.selectedTab,
           profileFilter = nav.profileFilter,
@@ -229,9 +260,11 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
           showSplash = modal.showSplash,
           replaySplashTrigger = modal.replaySplashTrigger,
           showLogSheet = modal.showLogSheet,
-          logTargetApp = modal.logTargetApp,
+          logPrefill = modal.logPrefill,
+          editingWithdrawal = modal.editingWithdrawal,
           editingApp = modal.editingApp,
           showAddAllAppsSheet = modal.showAddAllAppsSheet,
+          showHiddenAppsSheet = modal.showHiddenAppsSheet,
         )
       }
       .stateIn(
@@ -245,7 +278,6 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
       )
 
   init {
-    // Non-blocking background scan starts immediately while splash plays
     rescanApps(userInitiated = false)
     repository.registerPackageCallback {
       autoRefreshJob?.cancel()
@@ -260,6 +292,83 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   override fun onCleared() {
     super.onCleared()
     repository.unregisterPackageCallback()
+  }
+
+  fun showMessage(message: String) {
+    _snackbarEvents.tryEmit(message)
+  }
+
+  fun refreshNotificationPermission() {
+    _notificationListenerGranted.value =
+      ZafkielNotificationListener.isListenerPermissionGranted(getApplication())
+  }
+
+  fun openListenerSettings() {
+    ZafkielNotificationListener.openListenerSettings(getApplication())
+  }
+
+  fun setNotificationAutoCaptureEnabled(enabled: Boolean) {
+    preferences.setNotificationAutoCaptureEnabled(enabled)
+  }
+
+  fun saveVaultProfile(profileKey: String, data: PayoutVaultProfile) {
+    viewModelScope.launch {
+      val ok = vaultRepository.saveProfile(profileKey, data)
+      if (ok) {
+        _snackbarEvents.tryEmit("${ProfileKeys.defaultLabel(profileKey)} vault saved securely")
+      } else {
+        _snackbarEvents.tryEmit("Unable to encrypt vault on this device")
+      }
+    }
+  }
+
+  fun exportWithdrawalsCsv(uri: Uri) {
+    viewModelScope.launch {
+      val snapshot = uiState.value
+      val appsByKey = snapshot.trackedApps.associateBy { it.compositeKey }
+      val csv = CsvExporter.buildWithdrawalsCsv(snapshot.withdrawals, appsByKey)
+      val success =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(csv.toByteArray(Charsets.UTF_8))
+              out.flush()
+            } ?: return@runCatching false
+            true
+          }.getOrDefault(false)
+        }
+      _snackbarEvents.tryEmit(
+        if (success) "Exported ${snapshot.withdrawals.size} ledger entries to CSV"
+        else "CSV export failed",
+      )
+    }
+  }
+
+  fun acceptSuggestion(suggestion: PayoutSuggestion) {
+    val active = uiState.value.activeApps
+    val matchedApp =
+      active.firstOrNull {
+        it.packageName == suggestion.packageName && it.profileKey == suggestion.profileKey
+      } ?: active.firstOrNull { it.packageName == suggestion.packageName }
+
+    modalState.value =
+      modalState.value.copy(
+        showLogSheet = true,
+        editingWithdrawal = null,
+        logPrefill =
+          WithdrawalPrefill(
+            app = matchedApp,
+            amount = suggestion.detectedAmount,
+            method = suggestion.detectedMethod,
+            note = suggestion.title.take(60),
+            source = WithdrawalSources.NOTIFICATION,
+            suggestionId = suggestion.id,
+          ),
+      )
+  }
+
+  fun dismissSuggestion(id: String) {
+    PayoutSuggestionHub.dismiss(id)
   }
 
   fun selectTab(tab: ZafkielTab) {
@@ -338,11 +447,30 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun openLogSheet(targetApp: TrackedAppEntity? = null) {
-    modalState.value = modalState.value.copy(showLogSheet = true, logTargetApp = targetApp)
+    modalState.value =
+      modalState.value.copy(
+        showLogSheet = true,
+        editingWithdrawal = null,
+        logPrefill = WithdrawalPrefill(app = targetApp),
+      )
+  }
+
+  fun openEditWithdrawal(withdrawal: WithdrawalEntity) {
+    modalState.value =
+      modalState.value.copy(
+        showLogSheet = true,
+        editingWithdrawal = withdrawal,
+        logPrefill = null,
+      )
   }
 
   fun closeLogSheet() {
-    modalState.value = modalState.value.copy(showLogSheet = false, logTargetApp = null)
+    modalState.value =
+      modalState.value.copy(
+        showLogSheet = false,
+        editingWithdrawal = null,
+        logPrefill = null,
+      )
   }
 
   fun openEditApp(app: TrackedAppEntity) {
@@ -360,6 +488,14 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   fun closeAddAllAppsSheet() {
     modalState.value = modalState.value.copy(showAddAllAppsSheet = false)
     navState.value = navState.value.copy(allAppsSearchQuery = "")
+  }
+
+  fun openHiddenAppsSheet() {
+    modalState.value = modalState.value.copy(showHiddenAppsSheet = true)
+  }
+
+  fun closeHiddenAppsSheet() {
+    modalState.value = modalState.value.copy(showHiddenAppsSheet = false)
   }
 
   fun trackInstalledApp(app: InstalledAppInfo, asExcluded: Boolean = false) {
@@ -392,7 +528,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   fun setAppExcluded(app: TrackedAppEntity, excluded: Boolean) {
     viewModelScope.launch {
       repository.setAppExcluded(app.packageName, app.profileKey, excluded)
-      val msg = if (excluded) "Excluded ${app.appName}" else "Restored ${app.appName}"
+      val msg = if (excluded) "Hidden ${app.appName}" else "Restored ${app.appName}"
       _snackbarEvents.tryEmit(msg)
     }
   }
@@ -403,7 +539,10 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
     method: String,
     status: String,
     note: String,
+    timestamp: Long,
+    source: String,
   ) {
+    val suggestionId = modalState.value.logPrefill?.suggestionId
     viewModelScope.launch {
       repository.logWithdrawal(
         appPackageName = app.packageName,
@@ -412,22 +551,37 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
         method = method,
         status = status,
         note = note,
+        timestamp = timestamp,
+        source = source,
       )
+      suggestionId?.let { PayoutSuggestionHub.dismiss(it) }
       closeLogSheet()
       _snackbarEvents.tryEmit("Logged ₹${amount.toInt()} payout for ${app.appName}")
+    }
+  }
+
+  fun updateWithdrawal(withdrawal: WithdrawalEntity) {
+    viewModelScope.launch {
+      repository.updateWithdrawal(withdrawal)
+      closeLogSheet()
+      _snackbarEvents.tryEmit("Updated payout entry")
     }
   }
 
   fun updateWithdrawalStatus(id: Long, status: String) {
     viewModelScope.launch {
       repository.updateWithdrawalStatus(id, status)
+      if (status == WithdrawalStatuses.RECEIVED) {
+        _snackbarEvents.tryEmit("Marked as Received")
+      }
     }
   }
 
   fun deleteWithdrawal(id: Long) {
     viewModelScope.launch {
       repository.deleteWithdrawal(id)
-      _snackbarEvents.tryEmit("Withdrawal removed")
+      closeLogSheet()
+      _snackbarEvents.tryEmit("Withdrawal deleted")
     }
   }
 

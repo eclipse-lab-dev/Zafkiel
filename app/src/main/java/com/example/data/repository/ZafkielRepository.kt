@@ -189,12 +189,10 @@ class ZafkielRepository(
     method: String,
     status: String,
     note: String,
+    timestamp: Long = System.currentTimeMillis(),
+    source: String = WithdrawalSources.MANUAL,
   ): Long {
-    // Remember custom method for quick filtering
-    val defaults = RayoleClassifier.DEFAULT_UNIVERSAL_METHODS
-    if (defaults.none { it.equals(method.trim(), ignoreCase = true) }) {
-      preferences.addCustomMethod(method.trim())
-    }
+    rememberCustomMethod(method)
     return withdrawalDao.insertWithdrawal(
       WithdrawalEntity(
         appPackageName = appPackageName,
@@ -202,11 +200,25 @@ class ZafkielRepository(
         amount = amount,
         method = method.trim(),
         status = status,
-        timestamp = System.currentTimeMillis(),
+        timestamp = timestamp,
         note = note.trim(),
-        source = WithdrawalSources.MANUAL,
+        source = source,
       ),
     )
+  }
+
+  suspend fun updateWithdrawal(withdrawal: WithdrawalEntity) {
+    rememberCustomMethod(withdrawal.method)
+    withdrawalDao.updateWithdrawal(withdrawal.copy(method = withdrawal.method.trim(), note = withdrawal.note.trim()))
+  }
+
+  private fun rememberCustomMethod(method: String) {
+    val trimmed = method.trim()
+    if (trimmed.isEmpty()) return
+    val defaults = RayoleClassifier.DEFAULT_UNIVERSAL_METHODS
+    if (defaults.none { it.equals(trimmed, ignoreCase = true) }) {
+      preferences.addCustomMethod(trimmed)
+    }
   }
 
   suspend fun updateWithdrawalStatus(id: Long, status: String) {

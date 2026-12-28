@@ -48,6 +48,9 @@ interface WithdrawalDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertWithdrawal(withdrawal: WithdrawalEntity): Long
 
+  @Update
+  suspend fun updateWithdrawal(withdrawal: WithdrawalEntity)
+
   @Query("UPDATE withdrawals SET status = :status WHERE id = :id")
   suspend fun updateStatus(id: Long, status: String)
 
