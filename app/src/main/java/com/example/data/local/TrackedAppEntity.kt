@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 
 @Entity(
@@ -21,6 +22,10 @@ data class TrackedAppEntity(
   val isExcluded: Boolean = false,
   val isManualAdd: Boolean = false,
   val lastScannedAt: Long = System.currentTimeMillis(),
+  @ColumnInfo(defaultValue = "8000")
+  val coinsPerPayoutUnit: Int = DEFAULT_COINS_PER_UNIT,
+  @ColumnInfo(defaultValue = "25.0")
+  val payoutUnitRupees: Double = DEFAULT_UNIT_RUPEES,
 ) {
   val compositeKey: String
     get() = "$packageName::$profileKey"
@@ -31,6 +36,47 @@ data class TrackedAppEntity(
         .split(",")
         .map { it.trim() }
         .filter { it.isNotEmpty() }
+
+  val coinsPerRupee: Double
+    get() =
+      if (payoutUnitRupees > 0.0 && coinsPerPayoutUnit > 0) {
+        coinsPerPayoutUnit.toDouble() / payoutUnitRupees
+      } else {
+        DEFAULT_COINS_PER_UNIT.toDouble() / DEFAULT_UNIT_RUPEES
+      }
+
+  val isTwoThousandRate: Boolean
+    get() = coinsPerPayoutUnit == RATE_2000_COINS && payoutUnitRupees == DEFAULT_UNIT_RUPEES
+
+  val isEightThousandRate: Boolean
+    get() = coinsPerPayoutUnit == DEFAULT_COINS_PER_UNIT && payoutUnitRupees == DEFAULT_UNIT_RUPEES
+
+  val defaultShownCoins: Int
+    get() =
+      when {
+        isTwoThousandRate -> 675
+        isEightThousandRate -> 2700
+        else -> Math.round(8.4375 * coinsPerRupee).toInt()
+      }
+
+  val defaultActualCoins: Int
+    get() =
+      when {
+        isTwoThousandRate -> 680
+        isEightThousandRate -> 2720
+        else -> Math.round(8.5 * coinsPerRupee).toInt()
+      }
+
+  fun coinsToRupees(coins: Int): Double {
+    val cpr = coinsPerRupee
+    return if (cpr > 0.0) coins.toDouble() / cpr else 0.0
+  }
+
+  companion object {
+    const val DEFAULT_COINS_PER_UNIT = 8000
+    const val RATE_2000_COINS = 2000
+    const val DEFAULT_UNIT_RUPEES = 25.0
+  }
 }
 
 object ProfileKeys {

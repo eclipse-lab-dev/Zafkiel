@@ -12,6 +12,16 @@ data class AppClassification(
   val supportedMethods: List<String>,
   val defaultMethod: String,
   val suggestedReason: String,
+  val coinsPerPayoutUnit: Int = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+  val payoutUnitRupees: Double = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+)
+
+data class RayoleAppPreset(
+  val companyName: String,
+  val appRole: String,
+  val coinsPerPayoutUnit: Int,
+  val payoutUnitRupees: Double,
+  val matchedName: String,
 )
 
 object RayoleClassifier {
@@ -27,11 +37,151 @@ object RayoleClassifier {
 
   private val RAYOLE_GROUPS = listOf(RAYOLE_SOFTWARE, RAYOLE_OPINION, CASHCRAFT_GAMES, RAYOLE_GAMES)
 
+  // CashCraft Games LLC — 2000 coins = ₹25 (Shown 675, Actual 680 = ₹8.5)
+  private val CASHCRAFT_2000_NAMES =
+    listOf(
+      "Cash Panda",
+      "Cash Mafia",
+      "Cash Rocket 2",
+      "Tap & Earn 2",
+      "Cash Romeo",
+      "Cash Monkey",
+      "Cash Jungle",
+      "Cash Thug",
+    )
+
+  // Rayole Opinion — 8000 coins = ₹25 (Shown 2700, Actual 2720 = ₹8.5)
+  private val RAYOLE_OPINION_8000_NAMES =
+    listOf(
+      "Solve & Earn",
+      "Tap Rush",
+    )
+
+  // Rayole Software — 8000 coins = ₹25 (Shown 2700, Actual 2720 = ₹8.5)
+  private val RAYOLE_SOFTWARE_8000_NAMES =
+    listOf(
+      "Emoji Cash",
+      "Basket Rewards",
+    )
+
+  // CashCraft Games LLC — 8000 coins = ₹25 (Shown 2700, Actual 2720 = ₹8.5)
+  private val CASHCRAFT_8000_NAMES =
+    listOf(
+      "Count & Earn 2",
+      "Match Ninja",
+      "Puzzle Master",
+    )
+
+  // Rayole Games — OfferPro Mega Offer companion apps (NOT direct withdrawal apps)
+  val RAYOLE_GAMES_COMPANION_NAMES =
+    listOf(
+      "Sort Master",
+      "Color Link",
+      "Match Play 3D",
+      "Gold Miner",
+      "Flying Emoji",
+      "Jungle Escape",
+      "Knife Ninja",
+      "Bird Climb",
+      "Basket Shot",
+      "Stack Blocks",
+      "Umbrella Escape",
+      "Tap Jump",
+      "Dungeon Escape",
+      "Basket Dunk",
+      "Cube Jump",
+      "Bouncy Cube",
+      "Bouncy Ball 2",
+      "Ball Hop",
+      "Spin Rush",
+      "Spiral Smash",
+      "Birdy Jump",
+      "Marble ZigZag",
+    )
+
+  private fun normalizeName(raw: String): String =
+    raw
+      .lowercase(Locale.ROOT)
+      .replace(" and ", " & ")
+      .replace(Regex("\\s+"), " ")
+      .trim()
+
+  fun matchPresetByName(appName: String): RayoleAppPreset? {
+    val norm = normalizeName(appName)
+    if (norm.isEmpty()) return null
+
+    CASHCRAFT_2000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+      return RayoleAppPreset(
+        companyName = CASHCRAFT_GAMES,
+        appRole = AppRoles.MAIN_PAYOUT,
+        coinsPerPayoutUnit = TrackedAppEntity.RATE_2000_COINS,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        matchedName = matched,
+      )
+    }
+
+    RAYOLE_OPINION_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+      return RayoleAppPreset(
+        companyName = RAYOLE_OPINION,
+        appRole = AppRoles.MAIN_PAYOUT,
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        matchedName = matched,
+      )
+    }
+
+    RAYOLE_SOFTWARE_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+      return RayoleAppPreset(
+        companyName = RAYOLE_SOFTWARE,
+        appRole = AppRoles.MAIN_PAYOUT,
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        matchedName = matched,
+      )
+    }
+
+    CASHCRAFT_8000_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+      return RayoleAppPreset(
+        companyName = CASHCRAFT_GAMES,
+        appRole = AppRoles.MAIN_PAYOUT,
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        matchedName = matched,
+      )
+    }
+
+    RAYOLE_GAMES_COMPANION_NAMES.firstOrNull { norm.contains(normalizeName(it)) }?.let { matched ->
+      return RayoleAppPreset(
+        companyName = RAYOLE_GAMES,
+        appRole = AppRoles.COMPANION_OFFERWALL,
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
+        matchedName = matched,
+      )
+    }
+
+    return null
+  }
+
   fun classify(
     app: InstalledAppInfo,
     meta: PlayStoreMetaCacheEntity? = null,
     customKeywords: List<String> = emptyList(),
   ): AppClassification {
+    // 0. Exact pre-configured Rayole 15 main payout apps & 22 OfferPro companion apps
+    matchPresetByName(app.appName)?.let { preset ->
+      return AppClassification(
+        isEarningMatch = true,
+        companyName = preset.companyName,
+        appRole = preset.appRole,
+        supportedMethods = RAYOLE_MAIN_METHODS,
+        defaultMethod = RAYOLE_MAIN_METHODS.first(),
+        suggestedReason = "Preset: ${preset.matchedName} (${preset.companyName})",
+        coinsPerPayoutUnit = preset.coinsPerPayoutUnit,
+        payoutUnitRupees = preset.payoutUnitRupees,
+      )
+    }
+
     val pkgLower = app.packageName.lowercase(Locale.ROOT)
     val nameLower = app.appName.lowercase(Locale.ROOT)
     val devLower = meta?.developerName.orEmpty().lowercase(Locale.ROOT)
@@ -67,6 +217,8 @@ object RayoleClassifier {
         supportedMethods = RAYOLE_MAIN_METHODS,
         defaultMethod = RAYOLE_MAIN_METHODS.first(),
         suggestedReason = "Matched $matchedRayoleGroup",
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
       )
     }
 
@@ -92,6 +244,8 @@ object RayoleClassifier {
         defaultMethod = DEFAULT_UNIVERSAL_METHODS.first(),
         suggestedReason =
           if (matchedKeyword != null) "Keyword: $matchedKeyword" else "Play Store earning signal",
+        coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+        payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
       )
     }
 
@@ -102,6 +256,8 @@ object RayoleClassifier {
       supportedMethods = DEFAULT_UNIVERSAL_METHODS,
       defaultMethod = DEFAULT_UNIVERSAL_METHODS.first(),
       suggestedReason = "General app",
+      coinsPerPayoutUnit = TrackedAppEntity.DEFAULT_COINS_PER_UNIT,
+      payoutUnitRupees = TrackedAppEntity.DEFAULT_UNIT_RUPEES,
     )
   }
 

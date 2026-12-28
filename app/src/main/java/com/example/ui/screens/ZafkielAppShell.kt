@@ -70,6 +70,7 @@ import com.example.ui.components.ZafkielTab
 import com.example.ui.components.formatRupees
 import com.example.ui.sheets.EditAppSheet
 import com.example.ui.sheets.HiddenAppsSheet
+import com.example.ui.sheets.LogOfferCoinsSheet
 import com.example.ui.sheets.LogWithdrawalSheet
 import com.example.ui.sheets.UpdateAvailableSheet
 import com.example.ui.theme.GlassBorderSoft
@@ -172,6 +173,7 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
                 onOpenAddAllApps = viewModel::openAddAllAppsSheet,
                 onLaunchApp = viewModel::launchApp,
                 onLogPayout = { viewModel.openLogSheet(it) },
+                onLogCoins = { viewModel.openLogOfferCoins(it) },
                 onEditApp = viewModel::openEditApp,
                 onAddDualCopy = viewModel::addDualAppCopy,
                 onSetExcluded = viewModel::setAppExcluded,
@@ -258,6 +260,31 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
         onSave = viewModel::updateApp,
         onAddDualAppCopy = viewModel::addDualAppCopy,
         onSetExcluded = viewModel::setAppExcluded,
+      )
+    }
+
+    uiState.offerCoinTargetApp?.let { companion ->
+      val companionLogs =
+        remember(uiState.megaOfferCoins, companion.compositeKey) {
+          uiState.megaOfferCoins.filter { it.companionCompositeKey == companion.compositeKey }
+        }
+      LogOfferCoinsSheet(
+        companionApp = companion,
+        allTrackedApps = uiState.trackedApps,
+        existingLogs = companionLogs,
+        onDismiss = viewModel::closeLogOfferCoins,
+        onSave = { parent, shown, actual, offerType, note, timestamp ->
+          viewModel.logOfferCoins(
+            parentApp = parent,
+            companionApp = companion,
+            shownCoins = shown,
+            actualCoins = actual,
+            offerType = offerType,
+            note = note,
+            timestamp = timestamp,
+          )
+        },
+        onDeleteLog = viewModel::deleteOfferCoinLog,
       )
     }
 

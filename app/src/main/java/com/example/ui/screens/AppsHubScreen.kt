@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Restore
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AppRoles
+import com.example.data.local.MegaOfferCoinEntity
+import com.example.data.local.PayoutTiers
 import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.ui.ZafkielUiState
@@ -57,11 +60,15 @@ import com.example.ui.components.AppBadgedIcon
 import com.example.ui.components.GlassCircleButton
 import com.example.ui.components.ProfileBadgePill
 import com.example.ui.components.RoseGlassCard
+import com.example.ui.components.formatRupees
 import com.example.ui.theme.DeepWineInk
 import com.example.ui.theme.GlassBorderSoft
 import com.example.ui.theme.GlassPillInactive
 import com.example.ui.theme.MutedRoseText
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.StatusReceivedBg
+import com.example.ui.theme.StatusReceivedBorder
+import com.example.ui.theme.StatusReceivedText
 import com.example.ui.theme.SubtleRoseText
 
 @Composable
@@ -73,6 +80,7 @@ fun AppsHubScreen(
   onOpenAddAllApps: () -> Unit,
   onLaunchApp: (TrackedAppEntity) -> Unit,
   onLogPayout: (TrackedAppEntity) -> Unit,
+  onLogCoins: (TrackedAppEntity) -> Unit,
   onEditApp: (TrackedAppEntity) -> Unit,
   onAddDualCopy: (TrackedAppEntity) -> Unit,
   onSetExcluded: (TrackedAppEntity, Boolean) -> Unit,
@@ -81,6 +89,10 @@ fun AppsHubScreen(
   val grouped =
     remember(uiState.appsHubList) {
       uiState.appsHubList.groupBy { it.companyName.ifBlank { "Other Earning" } }.toSortedMap()
+    }
+  val offerCoinsByCompanion =
+    remember(uiState.megaOfferCoins) {
+      uiState.megaOfferCoins.groupBy { it.companionCompositeKey }
     }
 
   LazyColumn(
@@ -228,8 +240,10 @@ fun AppsHubScreen(
           TrackedAppCard(
             app = app,
             iconBitmap = getAppIcon(app.packageName, app.profileKey),
+            coinLogs = offerCoinsByCompanion[app.compositeKey].orEmpty(),
             onLaunch = { onLaunchApp(app) },
             onLogPayout = { onLogPayout(app) },
+            onLogCoins = { onLogCoins(app) },
             onEdit = { onEditApp(app) },
             onAddDualCopy = { onAddDualCopy(app) },
             onToggleExcluded = { onSetExcluded(app, !app.isExcluded) },
@@ -246,8 +260,10 @@ fun AppsHubScreen(
 private fun TrackedAppCard(
   app: TrackedAppEntity,
   iconBitmap: Bitmap?,
+  coinLogs: List<MegaOfferCoinEntity>,
   onLaunch: () -> Unit,
   onLogPayout: () -> Unit,
+  onLogCoins: () -> Unit,
   onEdit: () -> Unit,
   onAddDualCopy: () -> Unit,
   onToggleExcluded: () -> Unit,
@@ -304,7 +320,47 @@ private fun TrackedAppCard(
         )
       }
 
-      if (app.supportedMethods.isNotEmpty()) {
+      val isMegaOffer = app.appRole == AppRoles.COMPANION_OFFERWALL
+      if (isMegaOffer) {
+        val totalActual = coinLogs.sumOf { it.actualCoins }
+        val totalDiff = coinLogs.sumOf { it.actualCoins - it.shownCoins }
+        val totalRupees = coinLogs.sumOf { it.rupeeValue }
+        val diffText = if (totalDiff >= 0) "+$totalDiff" else "$totalDiff"
+
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(StatusReceivedBg, RoundedCornerShape(14.dp))
+              .border(BorderStroke(0.8.dp, StatusReceivedBorder), RoundedCornerShape(14.dp))
+              .padding(horizontal = 10.dp, vertical = 7.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "${PayoutTiers.formatCoins(totalActual)} coins",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = PureWhite,
+            maxLines = 1,
+          )
+          Text(
+            text = "Bonus $diffText",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = StatusReceivedText,
+            maxLines = 1,
+          )
+          Text(
+            text = formatRupees(totalRupees),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = PureWhite,
+            maxLines = 1,
+          )
+        }
+      } else if (app.supportedMethods.isNotEmpty()) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -342,13 +398,23 @@ private fun TrackedAppCard(
           onClick = onLaunch,
           modifier = Modifier.weight(1f),
         )
-        CompactActionPill(
-          label = "Log Payout",
-          icon = Icons.Rounded.Payments,
-          primary = true,
-          onClick = onLogPayout,
-          modifier = Modifier.weight(1.25f),
-        )
+        if (isMegaOffer) {
+          CompactActionPill(
+            label = "Log Coins",
+            icon = Icons.Rounded.MonetizationOn,
+            primary = true,
+            onClick = onLogCoins,
+            modifier = Modifier.weight(1.25f),
+          )
+        } else {
+          CompactActionPill(
+            label = "Log Payout",
+            icon = Icons.Rounded.Payments,
+            primary = true,
+            onClick = onLogPayout,
+            modifier = Modifier.weight(1.25f),
+          )
+        }
         if (app.profileKey == ProfileKeys.MAIN && !app.isExcluded) {
           GlassCircleButton(
             icon = Icons.Rounded.ContentCopy,

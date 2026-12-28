@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 2,
-  "latestVersionName": "1.0.1",
+  "latestVersionCode": 3,
+  "latestVersionName": "1.0.2",
   "apkUrl": "https://github.com/eclipse-lab-dev/Zafkiel/releases/latest/download/Zafkiel-release.apk",
-  "releaseNotes": "Production-hardened Zafkiel release with sideloaded APK updater, R8/ProGuard keep rules, and GitHub Actions APK release workflow. Preserves Kurumi RoseGlass UI, Orbital Splash, Multi-Profile Scanner, Withdrawal Ledger CRUD + CSV export, Encrypted Vault, and optional Notification Auto-Capture."
+  "releaseNotes": "Added pre-configured Rayole 15-app coin rates (2000/8000 = ₹25), 22 OfferPro companion app presets, scaled quick-select payout tier pills (Google Gift Card, IMPS, PayPal), Room v2 migration, and OfferPro Mega Offer coin tracker."
 }

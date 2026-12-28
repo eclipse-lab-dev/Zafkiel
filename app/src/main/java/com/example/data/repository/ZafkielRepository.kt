@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.graphics.Bitmap
+import com.example.data.local.MegaOfferCoinDao
+import com.example.data.local.MegaOfferCoinEntity
 import com.example.data.local.PlayStoreMetaCacheEntity
 import com.example.data.local.PlayStoreMetaDao
 import com.example.data.local.ProfileKeys
@@ -27,12 +29,14 @@ class ZafkielRepository(
   private val trackedAppDao: TrackedAppDao,
   private val withdrawalDao: WithdrawalDao,
   private val playStoreMetaDao: PlayStoreMetaDao,
+  private val megaOfferCoinDao: MegaOfferCoinDao,
   private val scanner: MultiProfileAppScanner,
   private val playStoreFetcher: PlayStoreMetadataFetcher,
   val preferences: ZafkielPreferences,
 ) {
   val allTrackedApps: Flow<List<TrackedAppEntity>> = trackedAppDao.observeAllApps()
   val allWithdrawals: Flow<List<WithdrawalEntity>> = withdrawalDao.observeAllWithdrawals()
+  val allMegaOfferCoins: Flow<List<MegaOfferCoinEntity>> = megaOfferCoinDao.observeAllLogs()
 
   private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
   val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -45,6 +49,26 @@ class ZafkielRepository(
       val scanned = scanner.scanAllProfiles()
       _installedApps.value = scanned
       _diagnostics.value = scanner.lastDiagnostics
+
+      val existingApps = trackedAppDao.getAllAppsOnce()
+      // One-time v1 -> v2 backfill so pre-existing Rayole/CashCraft apps get exact rates & roles
+      // without overriding subsequent user edits in EditAppSheet.
+      if (!preferences.state.value.rayolePresetV2Applied) {
+        for (existing in existingApps) {
+          val preset = RayoleClassifier.matchPresetByName(existing.appName) ?: continue
+          val updated =
+            existing.copy(
+              companyName = preset.companyName,
+              appRole = preset.appRole,
+              coinsPerPayoutUnit = preset.coinsPerPayoutUnit,
+              payoutUnitRupees = preset.payoutUnitRupees,
+            )
+          if (updated != existing) {
+            trackedAppDao.updateApp(updated)
+          }
+        }
+        preferences.markRayolePresetV2Applied()
+      }
 
       val existingMap = trackedAppDao.getAllAppsOnce().associateBy { it.compositeKey }
       val customKeywords = preferences.state.value.customKeywords
@@ -68,6 +92,8 @@ class ZafkielRepository(
               supportedMethodsCsv = classification.supportedMethods.joinToString(", "),
               defaultMethod = classification.defaultMethod,
               lastScannedAt = now,
+              coinsPerPayoutUnit = classification.coinsPerPayoutUnit,
+              payoutUnitRupees = classification.payoutUnitRupees,
             ),
           )
         }
@@ -117,6 +143,8 @@ class ZafkielRepository(
                 supportedMethodsCsv = cls.supportedMethods.joinToString(", "),
                 defaultMethod = cls.defaultMethod,
                 lastScannedAt = now,
+                coinsPerPayoutUnit = cls.coinsPerPayoutUnit,
+                payoutUnitRupees = cls.payoutUnitRupees,
               ),
             )
           }
@@ -145,6 +173,8 @@ class ZafkielRepository(
         isExcluded = asExcluded,
         isManualAdd = !asExcluded,
         lastScannedAt = System.currentTimeMillis(),
+        coinsPerPayoutUnit = cls.coinsPerPayoutUnit,
+        payoutUnitRupees = cls.payoutUnitRupees,
       ),
     )
   }
@@ -180,6 +210,37 @@ class ZafkielRepository(
 
   suspend fun setAppExcluded(packageName: String, profileKey: String, excluded: Boolean) {
     trackedAppDao.setExcluded(packageName, profileKey, excluded)
+  }
+
+  suspend fun logOfferCoins(
+    parentApp: TrackedAppEntity,
+    companionApp: TrackedAppEntity,
+    shownCoins: Int,
+    actualCoins: Int,
+    offerType: String,
+    note: String,
+    timestamp: Long = System.currentTimeMillis(),
+  ): Long {
+    val rupeeValue = parentApp.coinsToRupees(actualCoins)
+    return megaOfferCoinDao.insertLog(
+      MegaOfferCoinEntity(
+        parentAppPackageName = parentApp.packageName,
+        parentAppProfileKey = parentApp.profileKey,
+        companionAppPackageName = companionApp.packageName,
+        companionAppProfileKey = companionApp.profileKey,
+        companionAppName = companionApp.appName,
+        shownCoins = shownCoins,
+        actualCoins = actualCoins,
+        rupeeValue = rupeeValue,
+        offerType = offerType,
+        timestamp = timestamp,
+        note = note.trim(),
+      ),
+    )
+  }
+
+  suspend fun deleteOfferCoinLog(id: Long) {
+    megaOfferCoinDao.deleteById(id)
   }
 
   suspend fun logWithdrawal(

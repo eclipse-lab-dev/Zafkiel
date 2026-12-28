@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AppRoles
+import com.example.data.local.PayoutTiers
 import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.ui.components.ActivePillChip
@@ -90,6 +91,23 @@ fun EditAppSheet(
   var selectedMethods by remember(app) { mutableStateOf(app.supportedMethods.ifEmpty { listOf("Google Gift Card", "IMPS", "PayPal") }) }
   var defaultMethod by remember(app) { mutableStateOf(app.defaultMethod.ifBlank { selectedMethods.firstOrNull().orEmpty() }) }
   var customMethodDraft by remember { mutableStateOf("") }
+
+  var coinsPerUnitText by remember(app) { mutableStateOf(app.coinsPerPayoutUnit.toString()) }
+  var unitRupeesText by remember(app) {
+    mutableStateOf(
+      if (app.payoutUnitRupees % 1.0 == 0.0) app.payoutUnitRupees.toLong().toString()
+      else app.payoutUnitRupees.toString(),
+    )
+  }
+  var rateMode by remember(app) {
+    mutableStateOf(
+      when {
+        app.isEightThousandRate -> "8000"
+        app.isTwoThousandRate -> "2000"
+        else -> "CUSTOM"
+      },
+    )
+  }
 
   // Candidate parent MAIN_PAYOUT apps in the same profileKey
   val parentCandidates =
@@ -309,6 +327,85 @@ fun EditAppSheet(
           }
         }
 
+        // Coin -> ₹ Rate section
+        val parsedCoinsPerUnit = coinsPerUnitText.trim().toIntOrNull()?.takeIf { it > 0 } ?: TrackedAppEntity.DEFAULT_COINS_PER_UNIT
+        val parsedUnitRupees = unitRupeesText.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: TrackedAppEntity.DEFAULT_UNIT_RUPEES
+        val liveCoinsPerRupee = parsedCoinsPerUnit.toDouble() / parsedUnitRupees
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("Coin → ₹ Rate", style = MaterialTheme.typography.labelMedium, color = MutedRoseText)
+          Text(
+            text = "1 ₹ = ${PayoutTiers.formatCoinsPerRupee(liveCoinsPerRupee)} coins",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = PureWhite,
+          )
+        }
+
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          ActivePillChip(
+            label = "8000 = ₹25 (2700/2720)",
+            selected = rateMode == "8000",
+            onClick = {
+              rateMode = "8000"
+              coinsPerUnitText = "8000"
+              unitRupeesText = "25"
+            },
+            testTag = "edit_rate_8000",
+          )
+          ActivePillChip(
+            label = "2000 = ₹25 (675/680)",
+            selected = rateMode == "2000",
+            onClick = {
+              rateMode = "2000"
+              coinsPerUnitText = "2000"
+              unitRupeesText = "25"
+            },
+            testTag = "edit_rate_2000",
+          )
+          ActivePillChip(
+            label = "Custom",
+            selected = rateMode == "CUSTOM",
+            onClick = { rateMode = "CUSTOM" },
+            testTag = "edit_rate_custom",
+          )
+        }
+
+        if (rateMode == "CUSTOM") {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = coinsPerUnitText,
+              onValueChange = { coinsPerUnitText = it.filter(Char::isDigit) },
+              label = { Text("Coins per unit", color = MutedRoseText) },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              singleLine = true,
+              shape = RoundedCornerShape(18.dp),
+              colors = fieldColors,
+              modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+              value = unitRupeesText,
+              onValueChange = { unitRupeesText = it },
+              label = { Text("Unit ₹", color = MutedRoseText) },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              singleLine = true,
+              shape = RoundedCornerShape(18.dp),
+              colors = fieldColors,
+              modifier = Modifier.weight(0.75f),
+            )
+          }
+        }
+
         OutlinedTextField(
           value = minWithdraw,
           onValueChange = { minWithdraw = it },
@@ -373,6 +470,8 @@ fun EditAppSheet(
                     defaultMethod = safeDefault,
                     minWithdrawal = minWithdraw.trim().toDoubleOrNull(),
                     milestoneNote = milestone.trim(),
+                    coinsPerPayoutUnit = parsedCoinsPerUnit,
+                    payoutUnitRupees = parsedUnitRupees,
                   ),
                 )
               }

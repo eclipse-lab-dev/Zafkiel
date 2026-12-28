@@ -69,3 +69,23 @@ interface PlayStoreMetaDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsert(meta: PlayStoreMetaCacheEntity)
 }
+
+@Dao
+interface MegaOfferCoinDao {
+  @Query("SELECT * FROM mega_offer_coins ORDER BY timestamp DESC, id DESC")
+  fun observeAllLogs(): Flow<List<MegaOfferCoinEntity>>
+
+  @Query(
+    "SELECT * FROM mega_offer_coins WHERE companionAppPackageName = :companionPkg AND companionAppProfileKey = :companionProfile ORDER BY timestamp DESC, id DESC",
+  )
+  fun observeForCompanion(
+    companionPkg: String,
+    companionProfile: String,
+  ): Flow<List<MegaOfferCoinEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertLog(log: MegaOfferCoinEntity): Long
+
+  @Query("DELETE FROM mega_offer_coins WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}

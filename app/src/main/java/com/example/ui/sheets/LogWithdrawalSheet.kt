@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.PayoutTiers
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
 import com.example.data.local.WithdrawalSources
@@ -90,7 +93,7 @@ data class WithdrawalPrefill(
   val suggestionId: String? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LogWithdrawalSheet(
   activeApps: List<TrackedAppEntity>,
@@ -415,6 +418,87 @@ fun LogWithdrawalSheet(
                 visualSize = 40.dp,
                 iconSize = 18.dp,
               )
+            }
+          }
+
+          val tierOptions =
+            remember(selectedMethod, selectedApp?.coinsPerPayoutUnit, selectedApp?.payoutUnitRupees) {
+              PayoutTiers.forMethod(selectedMethod, selectedApp)
+            }
+          if (tierOptions.isNotEmpty()) {
+            val activeCoinsPerUnit = selectedApp?.coinsPerPayoutUnit ?: TrackedAppEntity.DEFAULT_COINS_PER_UNIT
+            val activeUnitRupees = selectedApp?.payoutUnitRupees ?: TrackedAppEntity.DEFAULT_UNIT_RUPEES
+            val rateUnitLabel =
+              if (activeUnitRupees % 1.0 == 0.0) activeUnitRupees.toLong().toString()
+              else activeUnitRupees.toString()
+            val isPayPal = selectedMethod.contains("paypal", ignoreCase = true)
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Quick Tiers",
+                style = MaterialTheme.typography.labelMedium,
+                color = MutedRoseText,
+              )
+              Text(
+                text = "${PayoutTiers.formatCoins(activeCoinsPerUnit)} = ₹$rateUnitLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = SubtleRoseText,
+              )
+            }
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              tierOptions.forEach { tier ->
+                val isSelected = amountText.trim().toDoubleOrNull() == tier.amountRupees
+                Box(
+                  modifier =
+                    Modifier
+                      .minimumInteractiveComponentSize()
+                      .defaultMinSize(minHeight = 48.dp)
+                      .clip(RoundedCornerShape(16.dp))
+                      .background(
+                        color = if (isSelected) PureWhite else GlassPillInactive,
+                        shape = RoundedCornerShape(16.dp),
+                      )
+                      .border(
+                        border = BorderStroke(1.dp, if (isSelected) PureWhite else GlassBorderSoft),
+                        shape = RoundedCornerShape(16.dp),
+                      )
+                      .clickable {
+                        amountText = formatAmountInput(tier.amountRupees)
+                        errorMsg = null
+                        if (tier.noteHint.isNotEmpty() && noteText.isBlank()) {
+                          noteText = tier.noteHint
+                        }
+                      }
+                      .padding(horizontal = 12.dp, vertical = 8.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                      text = tier.primaryLabel,
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = if (isSelected) DeepWineInk else PureWhite,
+                      maxLines = 1,
+                    )
+                    if (!isPayPal) {
+                      Text(
+                        text = "${PayoutTiers.formatCoins(tier.coins)} coins",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) DeepWineInk.copy(alpha = 0.78f) else SubtleRoseText,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
             }
           }
 

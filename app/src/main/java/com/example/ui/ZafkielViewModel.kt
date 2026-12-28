@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CsvExporter
 import com.example.data.local.AppRoles
+import com.example.data.local.MegaOfferCoinEntity
 import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
@@ -61,6 +62,7 @@ data class ZafkielUiState(
   val trackedApps: List<TrackedAppEntity> = emptyList(),
   val installedApps: List<InstalledAppInfo> = emptyList(),
   val withdrawals: List<WithdrawalEntity> = emptyList(),
+  val megaOfferCoins: List<MegaOfferCoinEntity> = emptyList(),
   val diagnostics: ProfileDiagnostics = ProfileDiagnostics(),
   val prefs: ZafkielPrefsState = ZafkielPrefsState(),
   val isScanning: Boolean = false,
@@ -70,6 +72,7 @@ data class ZafkielUiState(
   val logPrefill: WithdrawalPrefill? = null,
   val editingWithdrawal: WithdrawalEntity? = null,
   val editingApp: TrackedAppEntity? = null,
+  val offerCoinTargetApp: TrackedAppEntity? = null,
   val showAddAllAppsSheet: Boolean = false,
   val showHiddenAppsSheet: Boolean = false,
 ) {
@@ -195,6 +198,7 @@ private data class ModalState(
   val logPrefill: WithdrawalPrefill? = null,
   val editingWithdrawal: WithdrawalEntity? = null,
   val editingApp: TrackedAppEntity? = null,
+  val offerCoinTargetApp: TrackedAppEntity? = null,
   val showAddAllAppsSheet: Boolean = false,
   val showHiddenAppsSheet: Boolean = false,
 )
@@ -212,6 +216,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
       trackedAppDao = db.trackedAppDao(),
       withdrawalDao = db.withdrawalDao(),
       playStoreMetaDao = db.playStoreMetaDao(),
+      megaOfferCoinDao = db.megaOfferCoinDao(),
       scanner = scanner,
       playStoreFetcher = playStoreFetcher,
       preferences = preferences,
@@ -252,11 +257,11 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
         navState,
         modalState,
         repository.allTrackedApps,
-        repository.allWithdrawals,
+        combine(repository.allWithdrawals, repository.allMegaOfferCoins) { w, c -> w to c },
         combine(repository.installedApps, repository.diagnostics, preferences.state) { a, b, c ->
           Triple(a, b, c)
         },
-      ) { nav, modal, tracked, withdrawals, extra ->
+      ) { nav, modal, tracked, ledgerPair, extra ->
         PayoutSuggestionHub.trackedPackages =
           tracked.filter { !it.isExcluded }.map { it.packageName }.toSet()
 
@@ -271,7 +276,8 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
           allAppsSearchQuery = nav.allAppsSearchQuery,
           trackedApps = tracked,
           installedApps = extra.first,
-          withdrawals = withdrawals,
+          withdrawals = ledgerPair.first,
+          megaOfferCoins = ledgerPair.second,
           diagnostics = extra.second,
           prefs = extra.third,
           isScanning = modal.isScanning,
@@ -281,6 +287,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
           logPrefill = modal.logPrefill,
           editingWithdrawal = modal.editingWithdrawal,
           editingApp = modal.editingApp,
+          offerCoinTargetApp = modal.offerCoinTargetApp,
           showAddAllAppsSheet = modal.showAddAllAppsSheet,
           showHiddenAppsSheet = modal.showHiddenAppsSheet,
         )
@@ -577,6 +584,45 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   fun closeEditApp() {
     modalState.value = modalState.value.copy(editingApp = null)
+  }
+
+  fun openLogOfferCoins(companionApp: TrackedAppEntity) {
+    modalState.value = modalState.value.copy(offerCoinTargetApp = companionApp)
+  }
+
+  fun closeLogOfferCoins() {
+    modalState.value = modalState.value.copy(offerCoinTargetApp = null)
+  }
+
+  fun logOfferCoins(
+    parentApp: TrackedAppEntity,
+    companionApp: TrackedAppEntity,
+    shownCoins: Int,
+    actualCoins: Int,
+    offerType: String,
+    note: String,
+    timestamp: Long,
+  ) {
+    viewModelScope.launch {
+      repository.logOfferCoins(
+        parentApp = parentApp,
+        companionApp = companionApp,
+        shownCoins = shownCoins,
+        actualCoins = actualCoins,
+        offerType = offerType,
+        note = note,
+        timestamp = timestamp,
+      )
+      _snackbarEvents.tryEmit("Logged $actualCoins coins for ${companionApp.appName}")
+      closeLogOfferCoins()
+    }
+  }
+
+  fun deleteOfferCoinLog(id: Long) {
+    viewModelScope.launch {
+      repository.deleteOfferCoinLog(id)
+      _snackbarEvents.tryEmit("Coin log removed")
+    }
   }
 
   fun openAddAllAppsSheet() {

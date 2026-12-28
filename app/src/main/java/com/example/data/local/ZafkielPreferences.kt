@@ -12,6 +12,7 @@ data class ZafkielPrefsState(
   val notificationAutoCaptureEnabled: Boolean = false,
   val customKeywords: List<String> = emptyList(),
   val customMethods: List<String> = emptyList(),
+  val rayolePresetV2Applied: Boolean = false,
 )
 
 class ZafkielPreferences(context: Context) {
@@ -42,6 +43,7 @@ class ZafkielPreferences(context: Context) {
       notificationAutoCaptureEnabled = prefs.getBoolean(KEY_NOTIF_AUTO_CAPTURE, false),
       customKeywords = keywords,
       customMethods = methods,
+      rayolePresetV2Applied = prefs.getBoolean(KEY_RAYOLE_PRESET_V2_APPLIED, false),
     )
   }
 
@@ -74,6 +76,11 @@ class ZafkielPreferences(context: Context) {
     _state.value = _state.value.copy(customMethods = updated)
   }
 
+  fun markRayolePresetV2Applied() {
+    prefs.edit().putBoolean(KEY_RAYOLE_PRESET_V2_APPLIED, true).apply()
+    _state.value = _state.value.copy(rayolePresetV2Applied = true)
+  }
+
   companion object {
     private const val PREFS_NAME = "zafkiel_prefs"
     private const val KEY_APP_OPEN_ANIM = "app_open_animation_enabled"
@@ -81,5 +88,6 @@ class ZafkielPreferences(context: Context) {
     private const val KEY_NOTIF_AUTO_CAPTURE = "notification_auto_capture_enabled"
     private const val KEY_CUSTOM_KEYWORDS = "custom_keywords_csv"
     private const val KEY_CUSTOM_METHODS = "custom_methods_csv"
+    private const val KEY_RAYOLE_PRESET_V2_APPLIED = "rayole_preset_v2_applied"
   }
 }
