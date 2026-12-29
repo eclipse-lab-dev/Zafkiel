@@ -50,6 +50,12 @@ import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
 import com.example.data.local.WithdrawalStatuses
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.ui.platform.LocalContext
+import com.example.ui.DateRangeFilter
 import com.example.ui.ZafkielUiState
 import com.example.ui.components.ActivePillChip
 import com.example.ui.components.AppBadgedIcon
@@ -78,11 +84,14 @@ fun LedgerScreen(
   getAppIcon: (String, String) -> Bitmap?,
   onSearchChange: (String) -> Unit,
   onSelectStatusFilter: (String) -> Unit,
+  onSelectDateRange: (DateRangeFilter) -> Unit,
   onEditWithdrawal: (WithdrawalEntity) -> Unit,
   onMarkReceived: (Long) -> Unit,
   onExportCsv: () -> Unit,
+  onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val appsByKey = remember(uiState.trackedApps) { uiState.trackedApps.associateBy { it.compositeKey } }
   val rows = uiState.filteredLedgerWithdrawals
   val filteredReceived = remember(rows) { rows.filter { it.status == WithdrawalStatuses.RECEIVED }.sumOf { it.amount } }
@@ -164,6 +173,20 @@ fun LedgerScreen(
       }
     }
 
+    // Date range filter pills
+    item {
+      ScrollablePillRow {
+        DateRangeFilter.entries.forEach { range ->
+          ActivePillChip(
+            label = range.label,
+            selected = uiState.dateRangeFilter == range,
+            onClick = { onSelectDateRange(range) },
+            testTag = "ledger_date_${range.name.lowercase()}",
+          )
+        }
+      }
+    }
+
     // Summary bar (Received, Pending, Count)
     item {
       RoseGlassCard(
@@ -219,6 +242,11 @@ fun LedgerScreen(
           iconBitmap = getAppIcon(item.appPackageName, item.appProfileKey),
           onClick = { onEditWithdrawal(item) },
           onMarkReceived = { onMarkReceived(item.id) },
+          onCopyUtr = { utr ->
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("UTR ID", utr))
+            onShowMessage("UTR copied: $utr")
+          },
           modifier = Modifier.padding(horizontal = 16.dp),
         )
       }
@@ -247,6 +275,7 @@ private fun LedgerItemCard(
   iconBitmap: Bitmap?,
   onClick: () -> Unit,
   onMarkReceived: () -> Unit,
+  onCopyUtr: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appName = app?.appName ?: withdrawal.appPackageName.substringAfterLast(".")
@@ -318,6 +347,36 @@ private fun LedgerItemCard(
             color = PureWhite,
           )
           StatusPill(status = withdrawal.status)
+        }
+      }
+
+      if (withdrawal.utrId.isNotBlank()) {
+        Row(
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(12.dp))
+              .background(GlassPillInactive, RoundedCornerShape(12.dp))
+              .border(BorderStroke(1.dp, GlassBorderSoft), RoundedCornerShape(12.dp))
+              .clickable { onCopyUtr(withdrawal.utrId) }
+              .padding(horizontal = 10.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = "UTR: ${withdrawal.utrId}",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PureWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Icon(
+            imageVector = Icons.Rounded.ContentCopy,
+            contentDescription = "Copy UTR",
+            tint = SubtleRoseText,
+            modifier = Modifier.size(13.dp),
+          )
         }
       }
 

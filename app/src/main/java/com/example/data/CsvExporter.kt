@@ -13,7 +13,7 @@ object CsvExporter {
   ): String {
     val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     val sb = StringBuilder()
-    sb.appendLine("id,timestamp,app_name,company,package_name,profile,amount_inr,method,status,source,note")
+    sb.appendLine("id,timestamp,app_name,company,package_name,profile,amount_inr,method,status,source,utr_id,note")
 
     withdrawals.forEach { w ->
       val app = appsByKey[w.appCompositeKey]
@@ -29,6 +29,7 @@ object CsvExporter {
           w.method,
           w.status,
           w.source,
+          w.utrId,
           w.note,
         )
       sb.appendLine(row.joinToString(",") { escapeCsvCell(it) })

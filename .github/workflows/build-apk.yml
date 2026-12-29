@@ -65,6 +65,9 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
       - name: Build signed release APK
         if: steps.signing.outputs.mode == 'release'
         env:

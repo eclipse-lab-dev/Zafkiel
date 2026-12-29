@@ -25,7 +25,10 @@ interface TrackedAppDao {
   suspend fun upsertApp(app: TrackedAppEntity)
 
   @Insert(onConflict = OnConflictStrategy.IGNORE)
-  suspend fun insertIgnoreAll(apps: List<TrackedAppEntity>)
+  suspend fun insertIgnoreAll(apps: List<TrackedAppEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(apps: List<TrackedAppEntity>)
 
   @Update
   suspend fun updateApp(app: TrackedAppEntity)
@@ -42,11 +45,17 @@ interface WithdrawalDao {
   @Query("SELECT * FROM withdrawals ORDER BY timestamp DESC, id DESC")
   fun observeAllWithdrawals(): Flow<List<WithdrawalEntity>>
 
+  @Query("SELECT * FROM withdrawals ORDER BY timestamp DESC, id DESC")
+  suspend fun getAllWithdrawalsOnce(): List<WithdrawalEntity>
+
   @Query("SELECT * FROM withdrawals WHERE appPackageName = :packageName AND appProfileKey = :profileKey ORDER BY timestamp DESC")
   fun observeForApp(packageName: String, profileKey: String): Flow<List<WithdrawalEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertWithdrawal(withdrawal: WithdrawalEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertIgnoreAll(withdrawals: List<WithdrawalEntity>): List<Long>
 
   @Update
   suspend fun updateWithdrawal(withdrawal: WithdrawalEntity)
@@ -78,6 +87,9 @@ interface MegaOfferCoinDao {
   @Query("SELECT * FROM mega_offer_coins ORDER BY timestamp DESC, id DESC")
   fun observeAllLogs(): Flow<List<MegaOfferCoinEntity>>
 
+  @Query("SELECT * FROM mega_offer_coins ORDER BY timestamp DESC, id DESC")
+  suspend fun getAllLogsOnce(): List<MegaOfferCoinEntity>
+
   @Query(
     "SELECT * FROM mega_offer_coins WHERE companionAppPackageName = :companionPkg AND companionAppProfileKey = :companionProfile ORDER BY timestamp DESC, id DESC",
   )
@@ -88,6 +100,9 @@ interface MegaOfferCoinDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertLog(log: MegaOfferCoinEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertIgnoreAll(logs: List<MegaOfferCoinEntity>): List<Long>
 
   @Query("DELETE FROM mega_offer_coins WHERE id = :id")
   suspend fun deleteById(id: Long)

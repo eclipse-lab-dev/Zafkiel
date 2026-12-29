@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -14,6 +15,8 @@ data class WithdrawalEntity(
   val timestamp: Long = System.currentTimeMillis(),
   val note: String = "",
   val source: String = WithdrawalSources.MANUAL,
+  @ColumnInfo(defaultValue = "")
+  val utrId: String = "",
 ) {
   val appCompositeKey: String
     get() = "$appPackageName::$appProfileKey"

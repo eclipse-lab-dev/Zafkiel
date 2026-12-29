@@ -100,7 +100,7 @@ fun LogWithdrawalSheet(
   editingWithdrawal: WithdrawalEntity?,
   prefill: WithdrawalPrefill?,
   onDismiss: () -> Unit,
-  onSaveNew: (app: TrackedAppEntity, amount: Double, method: String, status: String, note: String, timestamp: Long, source: String) -> Unit,
+  onSaveNew: (app: TrackedAppEntity, amount: Double, method: String, status: String, note: String, timestamp: Long, source: String, utrId: String) -> Unit,
   onUpdateExisting: (WithdrawalEntity) -> Unit,
   onDeleteExisting: (Long) -> Unit,
 ) {
@@ -165,6 +165,11 @@ fun LogWithdrawalSheet(
       selectedApp?.defaultMethod?.takeIf { it.isNotBlank() }?.let { selectedMethod = it }
     }
   }
+
+  var utrText by
+    remember(editingWithdrawal) {
+      mutableStateOf(editingWithdrawal?.utrId.orEmpty())
+    }
 
   var noteText by
     remember(editingWithdrawal, prefill) {
@@ -504,11 +509,22 @@ fun LogWithdrawalSheet(
             }
           }
 
-          // Optional note (UTR / Redeem Code / Ref)
+          // Dedicated UTR / Transaction ID field
+          OutlinedTextField(
+            value = utrText,
+            onValueChange = { utrText = it },
+            label = { Text("UTR / Transaction ID (optional)", color = MutedRoseText) },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth().testTag("withdrawal_utr_input"),
+          )
+
+          // Optional note (Redeem Code / Ref)
           OutlinedTextField(
             value = noteText,
             onValueChange = { noteText = it },
-            label = { Text("UTR / Redeem Code / Ref (optional)", color = MutedRoseText) },
+            label = { Text("Redeem Code / Note (optional)", color = MutedRoseText) },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             colors = fieldColors,
@@ -586,6 +602,7 @@ fun LogWithdrawalSheet(
                           method = selectedMethod.trim().ifEmpty { editingWithdrawal.method },
                           status = selectedStatus,
                           note = noteText.trim(),
+                          utrId = utrText.trim(),
                         ),
                       )
                     } else {
@@ -602,6 +619,7 @@ fun LogWithdrawalSheet(
                         noteText.trim(),
                         entryTimestamp,
                         entrySource,
+                        utrText.trim(),
                       )
                     }
                   }

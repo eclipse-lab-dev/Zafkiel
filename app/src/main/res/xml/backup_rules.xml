@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="zafkiel_payout_vault.xml" />
+    <exclude domain="database" path="zafkiel_hub.db" />
+    <exclude domain="database" path="zafkiel_hub.db-wal" />
+    <exclude domain="database" path="zafkiel_hub.db-shm" />
 </full-backup-content>

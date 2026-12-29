@@ -43,9 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.AppRoles
 import com.example.data.local.ProfileKeys
 import com.example.data.local.TrackedAppEntity
 import com.example.data.local.WithdrawalEntity
+import com.example.ui.DateRangeFilter
 import com.example.ui.ZafkielUiState
 import com.example.ui.components.ActivePillChip
 import com.example.ui.components.AppBadgedIcon
@@ -73,10 +75,12 @@ fun DashboardScreen(
   uiState: ZafkielUiState,
   getAppIcon: (String, String) -> Bitmap?,
   onSelectMethod: (String) -> Unit,
+  onSelectDateRange: (DateRangeFilter) -> Unit,
   onOpenLogSheet: () -> Unit,
   onEditWithdrawal: (WithdrawalEntity) -> Unit,
   onOpenLedger: () -> Unit,
-  onOpenApps: () -> Unit,
+  onOpenPendingLedger: () -> Unit,
+  onOpenAppsRole: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val appsByKey = remember(uiState.trackedApps) { uiState.trackedApps.associateBy { it.compositeKey } }
@@ -84,7 +88,11 @@ fun DashboardScreen(
   val settledRatio =
     if (totalVolume > 0.0) (uiState.totalReceived / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
 
-  val totalTracked = uiState.activeApps.size.coerceAtLeast(1)
+  val totalTracked = uiState.filteredAppsByProfile.size.coerceAtLeast(1)
+  val overduePending = uiState.pendingOver3Days
+  val profileBreakdown = uiState.profileEarningsBreakdown
+  val maxProfileEarning = profileBreakdown.maxOfOrNull { it.second }?.takeIf { it > 0.0 } ?: 1.0
+  val topApps = uiState.topEarningApps
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
@@ -121,7 +129,7 @@ fun DashboardScreen(
               }
               Column {
                 Text(
-                  text = "Settlement Hub",
+                  text = "Settlement Hub • ${uiState.dateRangeFilter.label}",
                   style = MaterialTheme.typography.labelMedium,
                   color = MutedRoseText,
                 )
@@ -189,6 +197,58 @@ fun DashboardScreen(
       }
     }
 
+    // 1b. Date Range Filter Pills
+    item {
+      ScrollablePillRow {
+        DateRangeFilter.entries.forEach { range ->
+          ActivePillChip(
+            label = range.label,
+            selected = uiState.dateRangeFilter == range,
+            onClick = { onSelectDateRange(range) },
+            testTag = "date_range_${range.name.lowercase()}",
+          )
+        }
+      }
+    }
+
+    // 1c. Pending > 3 days aging alert
+    if (overduePending.isNotEmpty()) {
+      item {
+        val overdueSum = overduePending.sumOf { it.amount }
+        RoseGlassCard(
+          modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("overdue_pending_alert"),
+          cornerRadius = 20.dp,
+          onClick = onOpenPendingLedger,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${overduePending.size} payout${if (overduePending.size > 1) "s" else ""} pending 3+ days",
+                style = MaterialTheme.typography.titleSmall,
+                color = AccentRoseGold,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "${formatRupees(overdueSum)} waiting — tap to follow up in Ledger",
+                style = MaterialTheme.typography.bodySmall,
+                color = MutedRoseText,
+              )
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+              contentDescription = null,
+              tint = AccentRoseGold,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+      }
+    }
+
     // 2. 3-Column Frosted Glass Stat Tiles (Main Apps, Mega Offers, Island / Dual)
     item {
       Row(
@@ -202,7 +262,7 @@ fun DashboardScreen(
           icon = Icons.Rounded.Apps,
           accentStart = GlowCoralRose,
           accentEnd = PureWhite,
-          onClick = onOpenApps,
+          onClick = { onOpenAppsRole(AppRoles.MAIN_PAYOUT) },
           modifier = Modifier.weight(1f),
         )
         StatTileCard(
@@ -212,7 +272,7 @@ fun DashboardScreen(
           icon = Icons.Rounded.AutoAwesome,
           accentStart = GlowPeachBlush,
           accentEnd = PureWhite,
-          onClick = onOpenApps,
+          onClick = { onOpenAppsRole(AppRoles.COMPANION_OFFERWALL) },
           modifier = Modifier.weight(1f),
         )
         StatTileCard(
@@ -222,9 +282,102 @@ fun DashboardScreen(
           icon = Icons.Rounded.Layers,
           accentStart = Color(0xFFA8E7FF),
           accentEnd = PureWhite,
-          onClick = onOpenApps,
+          onClick = { onOpenAppsRole(AppRoles.MAIN_PAYOUT) },
           modifier = Modifier.weight(1f),
         )
+      }
+    }
+
+    // 2b. Compact Earnings Analytics Card (Profile Comparison + Top Apps)
+    if (profileBreakdown.any { it.second > 0.0 } || topApps.isNotEmpty()) {
+      item {
+        RoseGlassCard(
+          modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("dashboard_analytics_card"),
+          cornerRadius = 24.dp,
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "Earnings Breakdown",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = PureWhite,
+            )
+            profileBreakdown.forEach { (key, amount) ->
+              val ratio = (amount / maxProfileEarning).toFloat().coerceIn(0f, 1f)
+              val barColor =
+                when (key) {
+                  ProfileKeys.ISLAND -> Color(0xFFA8E7FF)
+                  ProfileKeys.DUAL_APP -> GlowPeachBlush
+                  else -> GlowCoralRose
+                }
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = ProfileKeys.defaultLabel(key),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MutedRoseText,
+                  )
+                  Text(
+                    text = formatRupees(amount),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PureWhite,
+                  )
+                }
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .height(6.dp)
+                      .clip(CircleShape)
+                      .background(PureWhite.copy(alpha = 0.12f)),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .fillMaxWidth(if (amount > 0.0) ratio.coerceAtLeast(0.05f) else 0f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(barColor),
+                  )
+                }
+              }
+            }
+            if (topApps.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = "Top Earning Apps",
+                style = MaterialTheme.typography.labelMedium,
+                color = SubtleRoseText,
+              )
+              topApps.forEachIndexed { idx, (name, amount) ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "${idx + 1}. $name",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PureWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                  )
+                  Text(
+                    text = formatRupees(amount),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AccentRoseGold,
+                  )
+                }
+              }
+            }
+          }
+        }
       }
     }
 

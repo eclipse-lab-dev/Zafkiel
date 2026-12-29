@@ -172,6 +172,82 @@ fun AppsHubScreen(
       }
     }
 
+    // Offer Coin Summary Card under Mega Offers tab
+    if (uiState.appsRoleTab == AppRoles.COMPANION_OFFERWALL && uiState.megaOfferCoins.isNotEmpty()) {
+      item(key = "offer_coin_summary") {
+        val visibleLogs =
+          remember(uiState.megaOfferCoins, uiState.profileFilter) {
+            uiState.megaOfferCoins.filter {
+              uiState.profileFilter == com.example.ui.ZafkielUiState.PROFILE_ALL ||
+                it.companionAppProfileKey == uiState.profileFilter
+            }
+          }
+        if (visibleLogs.isNotEmpty()) {
+          val totalShown = visibleLogs.sumOf { it.shownCoins }
+          val totalActual = visibleLogs.sumOf { it.actualCoins }
+          val totalRupees = visibleLogs.sumOf { it.rupeeValue }
+          val diff = totalActual - totalShown
+          val diffLabel = if (diff >= 0) "+${PayoutTiers.formatCoins(diff)}" else PayoutTiers.formatCoins(diff)
+          RoseGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("offer_coin_summary_card"),
+            cornerRadius = 22.dp,
+          ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "OfferPro Coin Summary",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = PureWhite,
+                )
+                Text(
+                  text = "${visibleLogs.size} logs",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = SubtleRoseText,
+                )
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column {
+                  Text("Actual Coins", style = MaterialTheme.typography.labelSmall, color = MutedRoseText)
+                  Text(
+                    PayoutTiers.formatCoins(totalActual),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PureWhite,
+                  )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Text("Est. Value", style = MaterialTheme.typography.labelSmall, color = MutedRoseText)
+                  Text(
+                    formatRupees(totalRupees),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = StatusReceivedText,
+                  )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                  Text("vs Shown", style = MaterialTheme.typography.labelSmall, color = MutedRoseText)
+                  Text(
+                    diffLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (diff >= 0) StatusReceivedText else PureWhite,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     if (grouped.isEmpty()) {
       item {
         RoseGlassCard(

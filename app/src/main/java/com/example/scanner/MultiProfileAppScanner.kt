@@ -30,7 +30,9 @@ class MultiProfileAppScanner(private val context: Context) {
     context.getSystemService(Context.USER_SERVICE) as? UserManager
 
   private val iconCache =
-    object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+    object : LruCache<String, Bitmap>(
+      minOf(32 * 1024 * 1024, (Runtime.getRuntime().maxMemory() / 8L).toInt().coerceAtLeast(4 * 1024 * 1024)),
+    ) {
       override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
@@ -158,7 +160,9 @@ class MultiProfileAppScanner(private val context: Context) {
       }
     }
     val desc = handle.toString().lowercase()
-    return desc.contains("work") || desc.contains("managed") || desc.contains("10")
+    return desc.contains("work") ||
+      desc.contains("managed") ||
+      Regex("""\b10\b""").containsMatchIn(desc)
   }
 
   fun getCachedIcon(packageName: String, profileKey: String): Bitmap? {

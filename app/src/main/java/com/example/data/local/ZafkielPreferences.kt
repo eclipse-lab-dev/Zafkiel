@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class ZafkielPrefsState(
   val appOpenAnimationEnabled: Boolean = true,
   val reduceMotion: Boolean = false,
-  val notificationAutoCaptureEnabled: Boolean = false,
+  val vaultLockEnabled: Boolean = false,
   val customKeywords: List<String> = emptyList(),
   val customMethods: List<String> = emptyList(),
   val rayolePresetV2Applied: Boolean = false,
@@ -41,7 +41,7 @@ class ZafkielPreferences(context: Context) {
     return ZafkielPrefsState(
       appOpenAnimationEnabled = prefs.getBoolean(KEY_APP_OPEN_ANIM, true),
       reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false),
-      notificationAutoCaptureEnabled = prefs.getBoolean(KEY_NOTIF_AUTO_CAPTURE, false),
+      vaultLockEnabled = prefs.getBoolean(KEY_VAULT_LOCK_ENABLED, false),
       customKeywords = keywords,
       customMethods = methods,
       rayolePresetV2Applied = prefs.getBoolean(KEY_RAYOLE_PRESET_V2_APPLIED, false),
@@ -59,9 +59,9 @@ class ZafkielPreferences(context: Context) {
     _state.value = _state.value.copy(reduceMotion = enabled)
   }
 
-  fun setNotificationAutoCaptureEnabled(enabled: Boolean) {
-    prefs.edit().putBoolean(KEY_NOTIF_AUTO_CAPTURE, enabled).apply()
-    _state.value = _state.value.copy(notificationAutoCaptureEnabled = enabled)
+  fun setVaultLockEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_VAULT_LOCK_ENABLED, enabled).apply()
+    _state.value = _state.value.copy(vaultLockEnabled = enabled)
   }
 
   fun setCustomKeywords(keywords: List<String>) {
@@ -70,10 +70,26 @@ class ZafkielPreferences(context: Context) {
     _state.value = _state.value.copy(customKeywords = cleaned)
   }
 
+  fun mergeCustomKeywords(keywords: List<String>) {
+    val merged = (_state.value.customKeywords + keywords.map { it.trim().lowercase() })
+      .filter { it.isNotEmpty() }
+      .distinct()
+    prefs.edit().putString(KEY_CUSTOM_KEYWORDS, merged.joinToString(",")).apply()
+    _state.value = _state.value.copy(customKeywords = merged)
+  }
+
   fun addCustomMethod(method: String) {
     val trimmed = method.trim()
     if (trimmed.isEmpty()) return
     val updated = (_state.value.customMethods + trimmed).distinctBy { it.lowercase() }
+    prefs.edit().putString(KEY_CUSTOM_METHODS, updated.joinToString(",")).apply()
+    _state.value = _state.value.copy(customMethods = updated)
+  }
+
+  fun mergeCustomMethods(methods: List<String>) {
+    val updated = (_state.value.customMethods + methods.map { it.trim() })
+      .filter { it.isNotEmpty() }
+      .distinctBy { it.lowercase() }
     prefs.edit().putString(KEY_CUSTOM_METHODS, updated.joinToString(",")).apply()
     _state.value = _state.value.copy(customMethods = updated)
   }
@@ -92,7 +108,7 @@ class ZafkielPreferences(context: Context) {
     private const val PREFS_NAME = "zafkiel_prefs"
     private const val KEY_APP_OPEN_ANIM = "app_open_animation_enabled"
     private const val KEY_REDUCE_MOTION = "reduce_motion"
-    private const val KEY_NOTIF_AUTO_CAPTURE = "notification_auto_capture_enabled"
+    private const val KEY_VAULT_LOCK_ENABLED = "vault_lock_enabled"
     private const val KEY_CUSTOM_KEYWORDS = "custom_keywords_csv"
     private const val KEY_CUSTOM_METHODS = "custom_methods_csv"
     private const val KEY_RAYOLE_PRESET_V2_APPLIED = "rayole_preset_v2_applied"

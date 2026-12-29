@@ -16,20 +16,27 @@
 -keep class com.example.security.PayoutVaultProfile$** { *; }
 -keep class com.example.security.PayoutVaultCrypto { *; }
 -keep class com.example.security.PayoutVaultRepository { *; }
+-keep class com.example.security.VaultAuthHelper { *; }
 
 # Sideloaded APK updater models (remote.json & GitHub Releases JSON)
 -keep class com.example.updater.UpdateInfo { *; }
 -keep class com.example.updater.ZafkielApkUpdater { *; }
 
-# Optional NotificationListenerService & suggestion models
--keep class com.example.notifications.ZafkielNotificationListener { *; }
--keep class com.example.notifications.PayoutSuggestion { *; }
+# Backup payload models
+-keep class com.example.data.BackupManager { *; }
+-keep class com.example.data.BackupPayload { *; }
 
 # BuildConfig & app version metadata
 -keep class com.example.BuildConfig { *; }
+
+# Biometric prompt compatibility
+-keep class androidx.biometric.** { *; }
+-dontwarn androidx.biometric.**
 
 # Keep org.json & standard reflection-friendly fields used by Room/OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
 -dontwarn java.lang.invoke.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+

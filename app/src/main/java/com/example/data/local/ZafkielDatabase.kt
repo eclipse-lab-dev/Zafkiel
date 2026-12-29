@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     PlayStoreMetaCacheEntity::class,
     MegaOfferCoinEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class ZafkielDatabase : RoomDatabase() {
@@ -56,6 +56,15 @@ abstract class ZafkielDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_2_3: Migration =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE withdrawals ADD COLUMN utrId TEXT NOT NULL DEFAULT ''",
+          )
+        }
+      }
+
     fun getInstance(context: Context): ZafkielDatabase =
       instance
         ?: synchronized(this) {
@@ -65,8 +74,7 @@ abstract class ZafkielDatabase : RoomDatabase() {
                 ZafkielDatabase::class.java,
                 "zafkiel_hub.db",
               )
-              .addMigrations(MIGRATION_1_2)
-              .fallbackToDestructiveMigration(dropAllTables = true)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
               .build()
               .also { instance = it }
         }

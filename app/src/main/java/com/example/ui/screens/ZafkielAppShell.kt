@@ -84,6 +84,8 @@ import com.example.ui.theme.SubtleRoseText
 fun ZafkielAppShell(viewModel: ZafkielViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val vaultProfiles by viewModel.vaultProfiles.collectAsStateWithLifecycle()
+  val vaultDecryptionErrors by viewModel.vaultDecryptionErrors.collectAsStateWithLifecycle()
+  val vaultUnlocked by viewModel.vaultUnlocked.collectAsStateWithLifecycle()
   val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
   val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
   val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsStateWithLifecycle()
@@ -99,16 +101,44 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
       }
     }
 
+  // SAF launcher for full offline JSON backup export
+  val backupExportLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.exportBackupJson(uri)
+      }
+    }
+
+  // SAF launcher for full offline JSON backup restore
+  val backupImportLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.importBackupJson(uri)
+      }
+    }
+
   val triggerCsvExport = {
     csvExportLauncher.launch("zafkiel_withdrawals.csv")
+  }
+  val triggerBackupExport = {
+    backupExportLauncher.launch("zafkiel_backup.json")
+  }
+  val triggerBackupImport = {
+    backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
   }
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer =
       LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-          viewModel.rescanOnResume()
+        when (event) {
+          Lifecycle.Event.ON_RESUME -> viewModel.rescanOnResume()
+          Lifecycle.Event.ON_STOP -> viewModel.lockVaultIfEnabled()
+          else -> Unit
         }
       }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -152,10 +182,15 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
                 uiState = uiState,
                 getAppIcon = viewModel::getAppIcon,
                 onSelectMethod = viewModel::setMethodFilter,
+                onSelectDateRange = viewModel::setDateRangeFilter,
                 onOpenLogSheet = { viewModel.openLogSheet(null) },
                 onEditWithdrawal = viewModel::openEditWithdrawal,
                 onOpenLedger = { viewModel.selectTab(ZafkielTab.LEDGER) },
-                onOpenApps = { viewModel.selectTab(ZafkielTab.APPS) },
+                onOpenPendingLedger = {
+                  viewModel.setLedgerStatusFilter(WithdrawalStatuses.PENDING)
+                  viewModel.selectTab(ZafkielTab.LEDGER)
+                },
+                onOpenAppsRole = viewModel::openAppsRoleTab,
               )
 
             ZafkielTab.APPS ->
@@ -179,22 +214,30 @@ fun ZafkielAppShell(viewModel: ZafkielViewModel) {
                 getAppIcon = viewModel::getAppIcon,
                 onSearchChange = viewModel::setLedgerSearchQuery,
                 onSelectStatusFilter = viewModel::setLedgerStatusFilter,
+                onSelectDateRange = viewModel::setDateRangeFilter,
                 onEditWithdrawal = viewModel::openEditWithdrawal,
                 onMarkReceived = { id -> viewModel.updateWithdrawalStatus(id, WithdrawalStatuses.RECEIVED) },
                 onExportCsv = triggerCsvExport,
+                onShowMessage = viewModel::showMessage,
               )
 
             ZafkielTab.VAULT ->
               VaultSettingsScreen(
                 uiState = uiState,
                 vaultProfiles = vaultProfiles,
+                vaultDecryptionErrors = vaultDecryptionErrors,
+                vaultUnlocked = vaultUnlocked,
                 isCheckingUpdates = isCheckingUpdates,
                 onSaveVaultProfile = viewModel::saveVaultProfile,
+                onToggleVaultLock = viewModel::setVaultLockEnabled,
+                onSetVaultUnlocked = viewModel::setVaultUnlocked,
                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimationEnabled,
                 onToggleReduceMotion = viewModel::setReduceMotion,
                 onReplaySplash = viewModel::replaySplash,
                 onOpenHiddenApps = viewModel::openHiddenAppsSheet,
                 onExportCsv = triggerCsvExport,
+                onExportBackupJson = triggerBackupExport,
+                onImportBackupJson = triggerBackupImport,
                 onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                 onSaveCustomKeywords = viewModel::saveCustomKeywords,
                 onShowMessage = viewModel::showMessage,

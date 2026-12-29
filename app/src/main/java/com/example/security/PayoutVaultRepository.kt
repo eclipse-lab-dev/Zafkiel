@@ -48,18 +48,28 @@ class PayoutVaultRepository(
   private val prefs: SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+  private val _decryptionErrorProfiles = MutableStateFlow<Set<String>>(emptySet())
+  val decryptionErrorProfiles: StateFlow<Set<String>> = _decryptionErrorProfiles.asStateFlow()
+
   private val _profiles = MutableStateFlow(loadAllProfiles())
   val profiles: StateFlow<Map<String, PayoutVaultProfile>> = _profiles.asStateFlow()
 
-  private fun loadAllProfiles(): Map<String, PayoutVaultProfile> =
-    listOf(ProfileKeys.MAIN, ProfileKeys.ISLAND, ProfileKeys.DUAL_APP).associateWith { key ->
-      readProfile(key)
-    }
+  private fun loadAllProfiles(): Map<String, PayoutVaultProfile> {
+    val failed = mutableSetOf<String>()
+    val map =
+      listOf(ProfileKeys.MAIN, ProfileKeys.ISLAND, ProfileKeys.DUAL_APP).associateWith { key ->
+        val (profile, decryptFailed) = readProfile(key)
+        if (decryptFailed) failed.add(key)
+        profile
+      }
+    _decryptionErrorProfiles.value = failed
+    return map
+  }
 
-  private fun readProfile(profileKey: String): PayoutVaultProfile {
+  private fun readProfile(profileKey: String): Pair<PayoutVaultProfile, Boolean> {
     val encrypted = prefs.getString(storageKey(profileKey), null).orEmpty()
-    if (encrypted.isBlank()) return PayoutVaultProfile()
-    val jsonString = crypto.decrypt(encrypted) ?: return PayoutVaultProfile()
+    if (encrypted.isBlank()) return PayoutVaultProfile() to false
+    val jsonString = crypto.decrypt(encrypted) ?: return PayoutVaultProfile() to true
     return runCatching {
       val json = JSONObject(jsonString)
       PayoutVaultProfile(
@@ -69,8 +79,8 @@ class PayoutVaultRepository(
         ifsc = PayoutVaultProfile.normalizeIfsc(json.optString("ifsc", "")),
         upiId = json.optString("upiId", ""),
         paypalEmail = json.optString("paypalEmail", ""),
-      )
-    }.getOrDefault(PayoutVaultProfile())
+      ) to false
+    }.getOrDefault(PayoutVaultProfile() to true)
   }
 
   suspend fun saveProfile(profileKey: String, data: PayoutVaultProfile): Boolean =
@@ -98,6 +108,9 @@ class PayoutVaultRepository(
         paypalEmail = normalized.paypalEmail.trim(),
       )
       _profiles.value = updated
+      if (_decryptionErrorProfiles.value.contains(profileKey)) {
+        _decryptionErrorProfiles.value = _decryptionErrorProfiles.value - profileKey
+      }
       true
     }
 

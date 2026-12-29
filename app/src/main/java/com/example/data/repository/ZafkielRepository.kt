@@ -135,19 +135,24 @@ class ZafkielRepository(
         }
       }
 
-      var addedCount = newEntities.size
+      var addedCount = 0
       if (newEntities.isNotEmpty()) {
-        trackedAppDao.insertIgnoreAll(newEntities)
+        addedCount = trackedAppDao.insertIgnoreAll(newEntities).count { it != -1L }
       }
 
       // Reconcile uninstalled apps against the fresh scan (preserve records with history)
       var removedCount = 0
       if (scanned.isNotEmpty()) {
         val hasDualProfile = scanner.lastDiagnostics.hasDualProfile
+        val hasIslandProfile = scanner.lastDiagnostics.hasIslandProfile
         for (existing in existingMap.values) {
           if (scannedKeys.contains(existing.compositeKey)) continue
           // Keep manual DUAL_APP copies when the device/OEM hides Dual Apps from LauncherApps
           if (existing.profileKey == ProfileKeys.DUAL_APP && existing.isManualAdd && !hasDualProfile) {
+            continue
+          }
+          // Preserve Island/work-profile apps when Island is paused, locked, or temporarily hidden
+          if (existing.profileKey == ProfileKeys.ISLAND && !hasIslandProfile) {
             continue
           }
           val withdrawalCount =
@@ -210,8 +215,7 @@ class ZafkielRepository(
           }
         }
         if (refreshedEntities.isNotEmpty()) {
-          trackedAppDao.insertIgnoreAll(refreshedEntities)
-          addedCount += refreshedEntities.size
+          addedCount += trackedAppDao.insertIgnoreAll(refreshedEntities).count { it != -1L }
         }
       }
 
@@ -317,6 +321,7 @@ class ZafkielRepository(
     note: String,
     timestamp: Long = System.currentTimeMillis(),
     source: String = WithdrawalSources.MANUAL,
+    utrId: String = "",
   ): Long {
     rememberCustomMethod(method)
     return withdrawalDao.insertWithdrawal(
@@ -329,14 +334,82 @@ class ZafkielRepository(
         timestamp = timestamp,
         note = note.trim(),
         source = source,
+        utrId = utrId.trim(),
       ),
     )
   }
 
   suspend fun updateWithdrawal(withdrawal: WithdrawalEntity) {
     rememberCustomMethod(withdrawal.method)
-    withdrawalDao.updateWithdrawal(withdrawal.copy(method = withdrawal.method.trim(), note = withdrawal.note.trim()))
+    withdrawalDao.updateWithdrawal(
+      withdrawal.copy(
+        method = withdrawal.method.trim(),
+        note = withdrawal.note.trim(),
+        utrId = withdrawal.utrId.trim(),
+      ),
+    )
   }
+
+  suspend fun exportBackupJson(): String =
+    withContext(Dispatchers.IO) {
+      val apps = trackedAppDao.getAllAppsOnce()
+      val withdrawals = withdrawalDao.getAllWithdrawalsOnce()
+      val coins = megaOfferCoinDao.getAllLogsOnce()
+      val prefs = preferences.state.value
+      com.example.data.BackupManager.encode(
+        trackedApps = apps,
+        withdrawals = withdrawals,
+        megaOfferCoins = coins,
+        customKeywords = prefs.customKeywords,
+        customMethods = prefs.customMethods,
+      )
+    }
+
+  suspend fun importBackupJson(rawJson: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      val payload = com.example.data.BackupManager.decode(rawJson).getOrElse {
+        return@withContext Result.failure(it)
+      }
+      val addedApps =
+        if (payload.trackedApps.isNotEmpty()) {
+          trackedAppDao.insertIgnoreAll(payload.trackedApps).count { it != -1L }
+        } else 0
+
+      val existingWithdrawalKeys =
+        withdrawalDao.getAllWithdrawalsOnce().map { w ->
+          "${w.appPackageName}|${w.appProfileKey}|${w.timestamp}|${w.amount}|${w.method}|${w.utrId}"
+        }.toSet()
+      val newWithdrawals =
+        payload.withdrawals.filter { w ->
+          "${w.appPackageName}|${w.appProfileKey}|${w.timestamp}|${w.amount}|${w.method}|${w.utrId}" !in existingWithdrawalKeys
+        }
+      if (newWithdrawals.isNotEmpty()) {
+        withdrawalDao.insertIgnoreAll(newWithdrawals)
+      }
+
+      val existingCoinKeys =
+        megaOfferCoinDao.getAllLogsOnce().map { c ->
+          "${c.parentAppPackageName}|${c.parentAppProfileKey}|${c.companionAppPackageName}|${c.companionAppProfileKey}|${c.timestamp}|${c.shownCoins}|${c.actualCoins}"
+        }.toSet()
+      val newCoins =
+        payload.megaOfferCoins.filter { c ->
+          "${c.parentAppPackageName}|${c.parentAppProfileKey}|${c.companionAppPackageName}|${c.companionAppProfileKey}|${c.timestamp}|${c.shownCoins}|${c.actualCoins}" !in existingCoinKeys
+        }
+      if (newCoins.isNotEmpty()) {
+        megaOfferCoinDao.insertIgnoreAll(newCoins)
+      }
+
+      if (payload.customKeywords.isNotEmpty()) {
+        preferences.mergeCustomKeywords(payload.customKeywords)
+      }
+      if (payload.customMethods.isNotEmpty()) {
+        preferences.mergeCustomMethods(payload.customMethods)
+      }
+
+      Result.success(
+        "Restored +$addedApps apps, +${newWithdrawals.size} payouts, +${newCoins.size} coin logs",
+      )
+    }
 
   private fun rememberCustomMethod(method: String) {
     val trimmed = method.trim()

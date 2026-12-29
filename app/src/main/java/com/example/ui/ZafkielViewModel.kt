@@ -47,10 +47,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class DateRangeFilter(val label: String) {
+  ALL("All Time"),
+  TODAY("Today"),
+  WEEK("7 Days"),
+  MONTH("30 Days"),
+}
+
 data class ZafkielUiState(
   val selectedTab: ZafkielTab = ZafkielTab.HOME,
   val profileFilter: String = PROFILE_ALL,
   val methodFilter: String = METHOD_ALL,
+  val dateRangeFilter: DateRangeFilter = DateRangeFilter.ALL,
   val appsRoleTab: String = AppRoles.MAIN_PAYOUT,
   val showExcludedApps: Boolean = false,
   val ledgerStatusFilter: String = STATUS_ALL,
@@ -83,9 +91,33 @@ data class ZafkielUiState(
     get() =
       activeApps.filter { profileFilter == PROFILE_ALL || it.profileKey == profileFilter }
 
+  private val dateCutoffMs: Long?
+    get() {
+      val now = System.currentTimeMillis()
+      return when (dateRangeFilter) {
+        DateRangeFilter.ALL -> null
+        DateRangeFilter.TODAY -> {
+          val cal = java.util.Calendar.getInstance()
+          cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+          cal.set(java.util.Calendar.MINUTE, 0)
+          cal.set(java.util.Calendar.SECOND, 0)
+          cal.set(java.util.Calendar.MILLISECOND, 0)
+          cal.timeInMillis
+        }
+        DateRangeFilter.WEEK -> now - 7L * 24L * 60L * 60L * 1000L
+        DateRangeFilter.MONTH -> now - 30L * 24L * 60L * 60L * 1000L
+      }
+    }
+
+  val withdrawalsInDateRange: List<WithdrawalEntity>
+    get() {
+      val cutoff = dateCutoffMs ?: return withdrawals
+      return withdrawals.filter { it.timestamp >= cutoff }
+    }
+
   val filteredWithdrawalsByProfile: List<WithdrawalEntity>
     get() =
-      withdrawals.filter { profileFilter == PROFILE_ALL || it.appProfileKey == profileFilter }
+      withdrawalsInDateRange.filter { profileFilter == PROFILE_ALL || it.appProfileKey == profileFilter }
 
   val availableMethods: List<String>
     get() {
@@ -110,6 +142,36 @@ data class ZafkielUiState(
         .filter { it.status == WithdrawalStatuses.PENDING }
         .sumOf { it.amount }
 
+  val pendingOver3Days: List<WithdrawalEntity>
+    get() {
+      val threshold = System.currentTimeMillis() - 3L * 24L * 60L * 60L * 1000L
+      return filteredWithdrawalsByProfile.filter {
+        it.status == WithdrawalStatuses.PENDING && it.timestamp <= threshold
+      }
+    }
+
+  val profileEarningsBreakdown: List<Pair<String, Double>>
+    get() =
+      listOf(ProfileKeys.MAIN, ProfileKeys.ISLAND, ProfileKeys.DUAL_APP).map { key ->
+        key to withdrawalsInDateRange
+          .filter { it.appProfileKey == key && it.status == WithdrawalStatuses.RECEIVED }
+          .sumOf { it.amount }
+      }
+
+  val topEarningApps: List<Pair<String, Double>>
+    get() {
+      val appsByKey = trackedApps.associateBy { it.compositeKey }
+      return filteredWithdrawalsByProfile
+        .filter { it.status == WithdrawalStatuses.RECEIVED }
+        .groupBy { it.appCompositeKey }
+        .map { (key, list) ->
+          val label = appsByKey[key]?.appName ?: key.substringBefore("::").substringAfterLast(".")
+          label to list.sumOf { it.amount }
+        }
+        .sortedByDescending { it.second }
+        .take(3)
+    }
+
   val mainAppsCount: Int
     get() = filteredAppsByProfile.count { it.appRole == AppRoles.MAIN_PAYOUT }
 
@@ -118,7 +180,9 @@ data class ZafkielUiState(
 
   val islandDualCount: Int
     get() =
-      activeApps.count { it.profileKey == ProfileKeys.ISLAND || it.profileKey == ProfileKeys.DUAL_APP }
+      filteredAppsByProfile.count {
+        it.profileKey == ProfileKeys.ISLAND || it.profileKey == ProfileKeys.DUAL_APP
+      }
 
   val dashboardRecentWithdrawals: List<WithdrawalEntity>
     get() =
@@ -150,6 +214,7 @@ data class ZafkielUiState(
             companyName.contains(q) ||
             w.method.lowercase().contains(q) ||
             w.note.lowercase().contains(q) ||
+            w.utrId.lowercase().contains(q) ||
             w.appPackageName.lowercase().contains(q)
         statusOk && queryOk
       }
@@ -180,6 +245,7 @@ private data class LocalNavState(
   val selectedTab: ZafkielTab = ZafkielTab.HOME,
   val profileFilter: String = ZafkielUiState.PROFILE_ALL,
   val methodFilter: String = ZafkielUiState.METHOD_ALL,
+  val dateRangeFilter: DateRangeFilter = DateRangeFilter.ALL,
   val appsRoleTab: String = AppRoles.MAIN_PAYOUT,
   val showExcludedApps: Boolean = false,
   val ledgerStatusFilter: String = ZafkielUiState.STATUS_ALL,
@@ -238,6 +304,10 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   private var startupUpdateCheckDone = false
 
   val vaultProfiles: StateFlow<Map<String, PayoutVaultProfile>> = vaultRepository.profiles
+  val vaultDecryptionErrors: StateFlow<Set<String>> = vaultRepository.decryptionErrorProfiles
+
+  private val _vaultUnlocked = MutableStateFlow(!preferences.state.value.vaultLockEnabled)
+  val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
 
   private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -259,6 +329,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
           selectedTab = nav.selectedTab,
           profileFilter = nav.profileFilter,
           methodFilter = nav.methodFilter,
+          dateRangeFilter = nav.dateRangeFilter,
           appsRoleTab = nav.appsRoleTab,
           showExcludedApps = nav.showExcludedApps,
           ledgerStatusFilter = nav.ledgerStatusFilter,
@@ -394,6 +465,10 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun saveVaultProfile(profileKey: String, data: PayoutVaultProfile) {
+    if (!PayoutVaultProfile.isIfscValid(data.ifsc)) {
+      _snackbarEvents.tryEmit("Enter a valid 11-character IFSC code or leave it blank")
+      return
+    }
     viewModelScope.launch {
       val ok = vaultRepository.saveProfile(profileKey, data)
       if (ok) {
@@ -404,14 +479,32 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun setVaultLockEnabled(enabled: Boolean) {
+    preferences.setVaultLockEnabled(enabled)
+    _vaultUnlocked.value = !enabled
+    _snackbarEvents.tryEmit(
+      if (enabled) "Vault biometric/PIN lock enabled" else "Vault lock disabled",
+    )
+  }
+
+  fun setVaultUnlocked(unlocked: Boolean) {
+    _vaultUnlocked.value = unlocked
+  }
+
+  fun lockVaultIfEnabled() {
+    if (preferences.state.value.vaultLockEnabled) {
+      _vaultUnlocked.value = false
+    }
+  }
+
   fun exportWithdrawalsCsv(uri: Uri) {
     viewModelScope.launch {
       val snapshot = uiState.value
-      val appsByKey = snapshot.trackedApps.associateBy { it.compositeKey }
-      val csv = CsvExporter.buildWithdrawalsCsv(snapshot.withdrawals, appsByKey)
       val success =
         withContext(Dispatchers.IO) {
           runCatching {
+            val appsByKey = snapshot.trackedApps.associateBy { it.compositeKey }
+            val csv = CsvExporter.buildWithdrawalsCsv(snapshot.withdrawals, appsByKey)
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
               out.write(csv.toByteArray(Charsets.UTF_8))
               out.flush()
@@ -426,8 +519,55 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun exportBackupJson(uri: Uri) {
+    viewModelScope.launch {
+      val success =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val json = repository.exportBackupJson()
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(json.toByteArray(Charsets.UTF_8))
+              out.flush()
+            } ?: return@runCatching false
+            true
+          }.getOrDefault(false)
+        }
+      _snackbarEvents.tryEmit(
+        if (success) "Backup JSON saved securely (vault secrets excluded)"
+        else "Backup export failed",
+      )
+    }
+  }
+
+  fun importBackupJson(uri: Uri) {
+    viewModelScope.launch {
+      val raw =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+              input.bufferedReader(Charsets.UTF_8).readText()
+            }
+          }.getOrNull()
+        }
+      if (raw.isNullOrBlank()) {
+        _snackbarEvents.tryEmit("Could not read backup file")
+        return@launch
+      }
+      repository.importBackupJson(raw)
+        .onSuccess { msg -> _snackbarEvents.tryEmit(msg) }
+        .onFailure { err -> _snackbarEvents.tryEmit("Restore failed: ${err.message ?: "Invalid backup"}") }
+    }
+  }
+
   fun selectTab(tab: ZafkielTab) {
+    if (navState.value.selectedTab == ZafkielTab.VAULT && tab != ZafkielTab.VAULT) {
+      lockVaultIfEnabled()
+    }
     navState.value = navState.value.copy(selectedTab = tab)
+  }
+
+  fun openAppsRoleTab(role: String) {
+    navState.value = navState.value.copy(selectedTab = ZafkielTab.APPS, appsRoleTab = role)
   }
 
   fun setProfileFilter(profileKey: String) {
@@ -436,6 +576,10 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
 
   fun setMethodFilter(method: String) {
     navState.value = navState.value.copy(methodFilter = method)
+  }
+
+  fun setDateRangeFilter(filter: DateRangeFilter) {
+    navState.value = navState.value.copy(dateRangeFilter = filter)
   }
 
   fun setAppsRoleTab(role: String) {
@@ -647,6 +791,7 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
     note: String,
     timestamp: Long,
     source: String,
+    utrId: String = "",
   ) {
     viewModelScope.launch {
       repository.logWithdrawal(
@@ -658,9 +803,11 @@ class ZafkielViewModel(application: Application) : AndroidViewModel(application)
         note = note,
         timestamp = timestamp,
         source = source,
+        utrId = utrId,
       )
       closeLogSheet()
-      _snackbarEvents.tryEmit("Logged ₹${amount.toInt()} payout for ${app.appName}")
+      val formatted = com.example.ui.components.formatRupees(amount)
+      _snackbarEvents.tryEmit("Logged $formatted payout for ${app.appName}")
     }
   }
 
